@@ -33,6 +33,8 @@ import {
   Shield,
   LogOut,
   ChevronsUpDown,
+  Tablet,
+  UserCheck,
 } from "lucide-react";
 import { useCompanyLogo } from "@/lib/use-company-logo";
 
@@ -61,6 +63,18 @@ const links = [
     label: "Roles",
     icon: Shield,
     founderOnly: true,
+  },
+  {
+    href: "/dashboard/pos/waitstaff",
+    label: "Waitstaff",
+    icon: UserCheck,
+    permission: "pos.manage_waitstaff",
+  },
+  {
+    href: "/dashboard/pos/devices",
+    label: "POS devices",
+    icon: Tablet,
+    permission: "pos.manage_devices",
   },
 ];
 
@@ -174,7 +188,6 @@ export function AppSidebar() {
   );
 }
 
-
 // The main purpose: This code decides which navigation links a user is allowed to see. It checks each link and keeps or removes it based on the user's role and permissions.
 
 // For example, your sidebar might contain:
@@ -253,34 +266,17 @@ export function AppSidebar() {
 
 // Check
 
-	
-
 // Value of link
-
-
-
 
 // First time
 
-	
-
 // { name: "Dashboard" }
-
-
-
 
 // Second time
 
-	
-
 // { name: "Users" }
 
-
-
-
 // Third time
-
-	
 
 // { name: "Admin Panel" }
 
@@ -344,43 +340,21 @@ export function AppSidebar() {
 
 // Expression
 
-	
-
 // Result
-
-
-
 
 // !!true
 
-	
-
 // true
-
-
-
 
 // !!false
 
-	
-
 // false
-
-
-
 
 // !!undefined
 
-	
-
 // false
 
-
-
-
 // !!null
-
-	
 
 // false
 
@@ -524,57 +498,31 @@ export function AppSidebar() {
 
 // Link
 
-	
-
 // Reason
-
-	
 
 // Kept?
 
-
-
-
 // Dashboard
-
-	
 
 // No restriction
 
-	
-
 // Yes
-
-
-
 
 // Users
 
-	
-
 // User has view_users
-
-	
 
 // Yes
 
-
-
-
 // Admin
 
-	
-
 // User is not a superuser
-
-	
 
 // No
 
 // So the result contains Dashboard and Users, but not Admin.
 
 // One final note: these checks control which links appear in the UI. Your backend must still enforce permissions when someone attempts to access protected data or perform a protected action.
-
 
 // Let's understand this code step by step using simple English. We'll start with the big picture, then break down each part, and finally see how everything works together.
 
@@ -595,7 +543,6 @@ export function AppSidebar() {
 // 2. Understand the structure first
 
 // Here is the code with its main sections identified:
-
 
 // <SidebarContent>
 //   <SidebarGroup>
@@ -669,34 +616,17 @@ export function AppSidebar() {
 
 // Component
 
-	
-
 // Simple meaning
-
-
-
 
 // SidebarGroup
 
-	
-
 // Creates a group of sidebar items.
-
-
-
 
 // SidebarGroupContent
 
-	
-
 // Holds the content belonging to that group.
 
-
-
-
 // SidebarMenu
-
-	
 
 // Holds the individual menu items.
 
@@ -918,50 +848,25 @@ export function AppSidebar() {
 
 // Current pathname
 
-	
-
 // Menu item's href
-
-	
 
 // isActive
 
-
-
-
 // /users
 
-	
-
 // /users
-
-	
 
 // true
 
-
-
-
 // /users
 
-	
-
 // /dashboard
-
-	
 
 // false
 
-
-
-
 // /dashboard
 
-	
-
 // /dashboard
-
-	
 
 // true
 

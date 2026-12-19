@@ -24,7 +24,257 @@ declare module "apollo-upload-client/UploadHttpLink.mjs" {
 LIB
 
 --------------------------------------------------------------------------------------------
-forms -> schemas.ts -> // lib/forms/schemas.ts
+-> pos->config.ts ->// lib/pos/config.ts
+/** A signed-in POS screen locks itself after this long without a touch or key press. */
+export const POS_IDLE_LOGOUT_MINUTES = 10;
+export const PIN_MIN_LENGTH = 5; // mirror lrb/pos/constants.py (the server is the source of truth)
+export const PIN_MAX_LENGTH = 6;
+
+/** Everything on the POS side that is gated by a permission lives here, once. */
+export const POS_PERMISSIONS = {
+  sell: "pos.sell",
+  takePayment: "pos.take_payment",
+  viewKitchen: "pos.view_kitchen",
+  manageShift: "pos.manage_shift",
+  actForWaiters: "pos.act_for_waiters",
+  manageDevices: "pos.manage_devices",
+  manageWaitstaff: "pos.manage_waitstaff",
+} as const;
+->documents.ts-> // lib/pos/documents.ts
+//
+// Every POS GraphQL document and type. Field names are the camelCase of the Strawberry schema.
+
+const SESSION_FIELDS = `
+  userId displayName handle mode deviceId deviceName branchId branchName
+  permissions canActForWaiters mustChangePin
+`;
+const ERR = `errors { message code field }`;
+
+// ---- public site (platform host) ---------------------------------------------------------
+export const FIND_COMPANIES_FOR_POS_QUERY = `
+  query FindCompaniesForPos($identifier: String!) {
+    findCompaniesForPos(identifier: $identifier) { name slug appUrl }
+  }
+`;
+
+// ---- the paired browser (no sign-in) -----------------------------------------------------
+export const POS_DEVICE_STATUS_QUERY = `
+  query PosDeviceStatus { posDeviceStatus { paired deviceName mode branchName assignedToName } }
+`;
+export const POS_ROSTER_QUERY = `query PosRoster { posRoster { handle displayName } }`;
+export const PAIR_POS_DEVICE_MUTATION = `
+  mutation PairPosDevice($input: PairPosDeviceInput!) {
+    pairPosDevice(input: $input) {
+      success
+      status { paired deviceName mode branchName assignedToName }
+      ${ERR}
+    }
+  }
+`;
+
+// ---- signed-in POS session ---------------------------------------------------------------
+export const POS_SESSION_QUERY = `query PosSession { posSession { ${SESSION_FIELDS} } }`;
+export const POS_LOGIN_MUTATION = `
+  mutation PosLogin($input: PosLoginInput!) {
+    posLogin(input: $input) { success session { ${SESSION_FIELDS} } ${ERR} }
+  }
+`;
+export const POS_LOGOUT_MUTATION = `mutation PosLogout { posLogout { success } }`;
+export const CHANGE_POS_PIN_MUTATION = `
+  mutation ChangePosPin($input: ChangePosPinInput!) {
+    changePosPin(input: $input) { success session { ${SESSION_FIELDS} } ${ERR} }
+  }
+`;
+export const POS_ACTING_ROSTER_QUERY = `query PosActingRoster { posActingRoster { handle displayName } }`;
+export const VERIFY_ACTING_PIN_MUTATION = `
+  mutation VerifyActingPin($input: VerifyActingPinInput!) {
+    verifyActingPin(input: $input) { success approval { token waiterName expiresInSeconds } ${ERR} }
+  }
+`;
+
+// ---- back office -------------------------------------------------------------------------
+export const POS_DEVICES_QUERY = `
+  query PosDevices($includeRevoked: Boolean) {
+    posDevices(includeRevoked: $includeRevoked) {
+      id name mode branchId branchName assignedUserId assignedUserName isActive lastSeenAt createdAt
+    }
+  }
+`;
+export const POS_WAITSTAFF_QUERY = `
+  query PosWaitstaff {
+    posWaitstaff { userId firstName lastName handle isActive isLocked lockedUntil mustChangePin createdAt }
+  }
+`;
+export const CREATE_POS_PAIRING_CODE_MUTATION = `
+  mutation CreatePosPairingCode($input: CreatePosPairingCodeInput!) {
+    createPosPairingCode(input: $input) { success pairing { code expiresAt name mode } ${ERR} }
+  }
+`;
+export const REVOKE_POS_DEVICE_MUTATION = `
+  mutation RevokePosDevice($deviceId: ID!) { revokePosDevice(deviceId: $deviceId) { success ${ERR} } }
+`;
+const WAITER_FIELDS = `userId firstName lastName handle isActive isLocked lockedUntil mustChangePin createdAt`;
+export const CREATE_WAITER_MUTATION = `
+  mutation CreateWaiter($input: CreateWaiterInput!) {
+    createWaiter(input: $input) { success waiter { ${WAITER_FIELDS} } ${ERR} }
+  }
+`;
+export const RESET_POS_PIN_MUTATION = `
+  mutation ResetPosPin($input: ResetPosPinInput!) {
+    resetPosPin(input: $input) { success waiter { ${WAITER_FIELDS} } ${ERR} }
+  }
+`;
+export const UNLOCK_POS_CREDENTIAL_MUTATION = `
+  mutation UnlockPosCredential($userId: ID!) {
+    unlockPosCredential(userId: $userId) { success waiter { ${WAITER_FIELDS} } ${ERR} }
+  }
+`;
+export const SET_POS_ACCESS_ACTIVE_MUTATION = `
+  mutation SetPosAccessActive($input: SetPosAccessActiveInput!) {
+    setPosAccessActive(input: $input) { success waiter { ${WAITER_FIELDS} } ${ERR} }
+  }
+`;
+
+// ---- types -------------------------------------------------------------------------------
+export type PosMode = "station" | "personal";
+export type PosDeviceStatus = {
+  paired: boolean;
+  deviceName: string | null;
+  mode: PosMode | null;
+  branchName: string | null;
+  assignedToName: string | null;
+};
+export type PosRosterEntry = { handle: string; displayName: string };
+export type PosSession = {
+  userId: string;
+  displayName: string;
+  handle: string;
+  mode: PosMode;
+  deviceId: string;
+  deviceName: string;
+  branchId: string;
+  branchName: string;
+  permissions: string[];
+  canActForWaiters: boolean;
+  mustChangePin: boolean;
+};
+export type PosActingApproval = { token: string; waiterName: string; expiresInSeconds: number };
+export type PosDevice = {
+  id: string;
+  name: string;
+  mode: PosMode;
+  branchId: string;
+  branchName: string;
+  assignedUserId: string | null;
+  assignedUserName: string | null;
+  isActive: boolean;
+  lastSeenAt: string | null;
+  createdAt: string;
+};
+export type PosWaiter = {
+  userId: string;
+  firstName: string;
+  lastName: string;
+  handle: string;
+  isActive: boolean;
+  isLocked: boolean;
+  lockedUntil: string | null;
+  mustChangePin: boolean;
+  createdAt: string;
+};
+export type PosCompanyLookup = { name: string; slug: string; appUrl: string };
+-> errors.ts -> // lib/pos/errors.ts
+import { GraphQLError, toGraphQLError } from "../graphql-client";
+
+export type PosError = { message: string; code?: string; field?: string; retryAfter?: number };
+
+/** True when the server says this browser is not (or no longer) a paired device. */
+export function isUnpaired(e: unknown): boolean {
+  const g = e instanceof GraphQLError ? e : toGraphQLError(e);
+  return g.code === "DEVICE_NOT_PAIRED" || /no longer paired|isn't paired|not paired/i.test(g.message);
+}
+
+export function toPosError(e: unknown): PosError {
+  const g = e instanceof GraphQLError ? e : toGraphQLError(e);
+  return { message: g.message, code: g.code, field: g.field, retryAfter: g.retryAfter };
+}
+
+/** First error of a mutation payload, in the same shape thrown errors use. */
+export function firstPayloadError(errors?: { message: string; code?: string; field?: string }[] | null): PosError {
+  const e = errors?.[0];
+  return { message: e?.message ?? "Something went wrong. Please try again.", code: e?.code, field: e?.field };
+}
+-> pin.ts ->// lib/pos/pin.ts
+
+const isTrivial = (pin: string) => {
+  if (new Set(pin).size === 1) return true;
+  const steps = new Set<number>();
+  for (let i = 1; i < pin.length; i++) steps.add(Number(pin[i]) - Number(pin[i - 1]));
+  return steps.size === 1 && (steps.has(1) || steps.has(-1));
+};
+
+/** A random PIN a manager can read out, that the server's rules (no repeats, no runs) accept. */
+export function generatePin(length = 5): string {
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint32Array(length));
+    const pin = Array.from(bytes, (b) => String(b % 10)).join("");
+    if (!isTrivial(pin)) return pin;
+  }
+}
+
+/** A sign-in name suggestion from a first name: letters and numbers only, lower-case. */
+export function suggestHandle(firstName: string): string {
+  const h = firstName.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  return /^[a-z]/.test(h) ? h.slice(0, 40) : "";
+}
+ ->remember.ts -> // lib/pos/remember.ts
+//
+// The platform site remembers which business this device last opened, so the next visit is one
+// tap. It is a convenience only: it holds a public name and slug, never a secret. (The secret
+// that proves the device is paired is an HttpOnly cookie the page can't read.)
+
+const KEY = "pos.lastCompany";
+export type RememberedCompany = { name: string; slug: string; appUrl: string };
+
+export function rememberCompany(c: RememberedCompany) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(c));
+  } catch {
+    /* private mode / storage full: the lookup just happens again */
+  }
+}
+
+export function recallCompany(): RememberedCompany | null {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw);
+    return typeof v?.name === "string" && typeof v?.slug === "string" && typeof v?.appUrl === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetCompany() {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* ignore */
+  }
+}
+ -> urls.ts -> // lib/pos/urls.ts
+import { getTenantSlug } from "../tenant";
+
+const BASE = process.env.NEXT_PUBLIC_BASE_DOMAIN ?? "localhost";
+const PROTO = process.env.NEXT_PUBLIC_PROTOCOL ?? "http";
+const APP_PORT = process.env.NEXT_PUBLIC_APP_PORT ?? "3000";
+
+/** The platform site (no company subdomain), where a business is looked up. */
+export const platformUrl = (path = "/") => `${PROTO}://${BASE}${APP_PORT ? `:${APP_PORT}` : ""}${path}`;
+
+/** True on acme.yourdomain.com, false on the bare platform domain. */
+export const isTenantHost = () => getTenantSlug() !== null;
+->forms -> schemas.ts -> // lib/forms/schemas.ts
 //
 // Small, reusable zod building blocks. Every form schema is assembled from these so a rule
 // (e.g. "password is at least 8 characters") lives in ONE place.
@@ -2451,7 +2701,602 @@ export function useIsMobile() {
 COMPONENTS
 
 --------------------------------------------------------------------------------------------
-apollo-provider.tsx ->// components/apollo-provider.tsx
+->pos ->acting-approval-provider.tsx ->// components/pos/acting-approval-provider.tsx
+"use client";
+
+/**
+ * Shared terminal: one signed-in operator, but each action is recorded under the PIN of the
+ * waiter who did it (that is what commission is paid on).
+ *
+ *   const { requestApproval } = useActingApproval();
+ *   const who = await requestApproval();        // opens the PIN dialog on a shared terminal
+ *   if (!who) return;                            // cancelled
+ *   await gqlFetch(ADD_ITEM, { input: { ..., actingToken: who.token } });
+ *
+ * On a personal phone it resolves at once with the signed-in waiter and no token, so the same
+ * call site works on both kinds of device.
+ */
+
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { gqlFetch } from "@/lib/graphql-client";
+import {
+  POS_ACTING_ROSTER_QUERY,
+  VERIFY_ACTING_PIN_MUTATION,
+  type PosActingApproval,
+  type PosRosterEntry,
+} from "@/lib/pos/documents";
+import { firstPayloadError, toPosError } from "@/lib/pos/errors";
+import { PinPad } from "./pin-pad";
+import { usePosAuth } from "./pos-auth-provider";
+import { useRetryCountdown } from "./use-retry-countdown";
+import { WaiterTile } from "./waiter-tile";
+
+export type ActingWho = { token: string | null; waiterName: string };
+type Cached = PosActingApproval & { until: number };
+
+const Ctx = createContext<{ requestApproval: (opts?: { fresh?: boolean }) => Promise<ActingWho | null> } | null>(null);
+
+export function ActingApprovalProvider({ children }: { children: ReactNode }) {
+  const { session } = usePosAuth();
+  const [open, setOpen] = useState(false);
+  const resolver = useRef<((who: ActingWho | null) => void) | null>(null);
+  const cache = useRef<Cached | null>(null);
+
+  const finish = (who: ActingWho | null) => {
+    resolver.current?.(who);
+    resolver.current = null;
+    setOpen(false);
+  };
+
+  const requestApproval = useCallback(
+    (opts?: { fresh?: boolean }) => {
+      if (!session) return Promise.resolve(null);
+      if (session.mode !== "station") return Promise.resolve({ token: null, waiterName: session.displayName });
+      const c = cache.current;
+      // A recent approval can be reused (the server enforces the same short window), unless the
+      // caller wants a fresh PIN for this particular action.
+      if (!opts?.fresh && c && c.until > Date.now() + 2000) return Promise.resolve({ token: c.token, waiterName: c.waiterName });
+      return new Promise<ActingWho | null>((resolve) => {
+        resolver.current = resolve;
+        setOpen(true);
+      });
+    },
+    [session],
+  );
+
+  // A different operator signs in: nobody may inherit the last person's approval.
+  useEffect(() => {
+    cache.current = null;
+  }, [session?.userId]);
+
+  return (
+    <Ctx.Provider value={{ requestApproval }}>
+      {children}
+      <Dialog open={open} onOpenChange={(o) => !o && finish(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Who is this for?</DialogTitle>
+          </DialogHeader>
+          {open && (
+            <ApprovalBody
+              onApproved={(a) => {
+                cache.current = { ...a, until: Date.now() + a.expiresInSeconds * 1000 };
+                finish({ token: a.token, waiterName: a.waiterName });
+              }}
+              onCancel={() => finish(null)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </Ctx.Provider>
+  );
+}
+
+function ApprovalBody({ onApproved, onCancel }: { onApproved: (a: PosActingApproval) => void; onCancel: () => void }) {
+  const [roster, setRoster] = useState<PosRosterEntry[] | null>(null);
+  const [handle, setHandle] = useState<string | null>(null);
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [wait, setWait] = useRetryCountdown();
+
+  useEffect(() => {
+    gqlFetch<{ posActingRoster: PosRosterEntry[] }>(POS_ACTING_ROSTER_QUERY)
+      .then((d) => setRoster(d.posActingRoster))
+      .catch((e) => {
+        setRoster([]);
+        setError(toPosError(e).message);
+      });
+  }, []);
+
+  const submit = async () => {
+    if (!handle || busy || wait > 0) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const d = await gqlFetch<{
+        verifyActingPin: { success: boolean; approval: PosActingApproval | null; errors?: { message: string; code?: string }[] };
+      }>(VERIFY_ACTING_PIN_MUTATION, { input: { handle, pin } });
+      if (d.verifyActingPin.success && d.verifyActingPin.approval) return onApproved(d.verifyActingPin.approval);
+      setError(firstPayloadError(d.verifyActingPin.errors).message);
+    } catch (e) {
+      const pe = toPosError(e);
+      if (pe.code === "RATE_LIMITED" && pe.retryAfter) setWait(pe.retryAfter);
+      setError(pe.message);
+    } finally {
+      setPin("");
+      setBusy(false);
+    }
+  };
+
+  if (roster === null) return <p className="py-8 text-center text-sm text-muted-foreground">Loading waiters…</p>;
+
+  if (!handle) {
+    return (
+      <div className="space-y-4">
+        {roster.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{error ?? "No waiters can post from this terminal yet."}</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {roster.map((w) => (
+              <WaiterTile key={w.handle} name={w.displayName} onClick={() => setHandle(w.handle)} />
+            ))}
+          </div>
+        )}
+        <Button variant="outline" className="w-full" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    );
+  }
+
+  const who = roster.find((w) => w.handle === handle)?.displayName ?? handle;
+  return (
+    <div className="space-y-2">
+      <p className="text-center text-sm text-muted-foreground">
+        {who}, enter your PIN{" "}
+        <button type="button" className="underline" onClick={() => { setHandle(null); setPin(""); setError(undefined); }}>
+          Not you?
+        </button>
+      </p>
+      <PinPad
+        value={pin}
+        onChange={setPin}
+        onSubmit={submit}
+        busy={busy}
+        disabled={wait > 0}
+        error={wait > 0 ? `Too many tries. Wait ${wait}s.` : error}
+        submitLabel="Confirm"
+      />
+      <Button variant="ghost" className="w-full" onClick={onCancel}>
+        Cancel
+      </Button>
+    </div>
+  );
+}
+
+export function useActingApproval() {
+  const ctx = useContext(Ctx);
+  if (!ctx) throw new Error("useActingApproval must be used within ActingApprovalProvider");
+  return ctx;
+}
+->pin-pad.tsx-> // components/pos/pin-pad.tsx
+"use client";
+
+import { Delete } from "lucide-react";
+import { useEffect, useRef } from "react";
+
+import { Button } from "@/components/ui/button";
+import { PIN_MAX_LENGTH, PIN_MIN_LENGTH } from "@/lib/pos/config";
+import { cn } from "@/lib/utils";
+
+/**
+ * Touch-first PIN entry. Big keys for wet or hurried hands, and a physical keyboard works too
+ * (digits, Backspace, Enter). The PIN is held by the parent as a string of digits.
+ */
+export function PinPad({
+  value,
+  onChange,
+  onSubmit,
+  submitLabel = "Continue",
+  busy = false,
+  disabled = false,
+  error,
+  autoFocus = true,
+  minLength = PIN_MIN_LENGTH,
+  maxLength = PIN_MAX_LENGTH,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  onSubmit: () => void;
+  submitLabel?: string;
+  busy?: boolean;
+  disabled?: boolean;
+  error?: string;
+  autoFocus?: boolean;
+  minLength?: number;
+  maxLength?: number;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const locked = busy || disabled;
+  const canSubmit = !locked && value.length >= minLength;
+
+  useEffect(() => {
+    if (autoFocus) root.current?.focus();
+  }, [autoFocus]);
+
+  const press = (d: string) => {
+    if (locked || value.length >= maxLength) return;
+    onChange(value + d);
+  };
+  const back = () => {
+    if (!locked) onChange(value.slice(0, -1));
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (/^\d$/.test(e.key)) {
+      e.preventDefault();
+      press(e.key);
+    } else if (e.key === "Backspace") {
+      e.preventDefault();
+      back();
+    } else if (e.key === "Enter" && canSubmit) {
+      e.preventDefault();
+      onSubmit();
+    }
+  };
+
+  const key = "h-16 rounded-2xl text-2xl font-semibold tabular-nums select-none";
+
+  return (
+    <div
+      ref={root}
+      tabIndex={0}
+      role="group"
+      aria-label="PIN pad"
+      onKeyDown={onKeyDown}
+      className="mx-auto w-full max-w-xs outline-none"
+    >
+      <div className="mb-2 flex justify-center gap-3 py-4" aria-hidden>
+        {Array.from({ length: maxLength }).map((_, i) => (
+          <span
+            key={i}
+            className={cn(
+              "size-4 rounded-full border-2 transition-colors",
+              i < value.length ? "border-primary bg-primary" : "border-muted-foreground/40",
+              error && "border-destructive",
+            )}
+          />
+        ))}
+      </div>
+      <output className="sr-only" aria-live="polite">{`${value.length} digits entered`}</output>
+      <p role="alert" className="mb-3 min-h-10 text-center text-sm text-destructive">
+        {error}
+      </p>
+
+      <div className="grid grid-cols-3 gap-3">
+        {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
+          <Button key={d} type="button" variant="outline" className={key} onClick={() => press(d)} disabled={locked}>
+            {d}
+          </Button>
+        ))}
+        <span />
+        <Button type="button" variant="outline" className={key} onClick={() => press("0")} disabled={locked}>
+          0
+        </Button>
+        <Button type="button" variant="ghost" className={key} onClick={back} disabled={locked || !value} aria-label="Delete last digit">
+          <Delete className="size-6" />
+        </Button>
+      </div>
+
+      <Button type="button" className="mt-4 h-14 w-full rounded-2xl text-lg" onClick={onSubmit} disabled={!canSubmit}>
+        {busy ? "Checking…" : submitLabel}
+      </Button>
+    </div>
+  );
+}
+-> pos-auth-provider.tsx ->// components/pos/pos-auth-provider.tsx
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+
+import { clearGraphQLCache, gqlFetch } from "@/lib/graphql-client";
+import { isTenantHost } from "@/lib/pos/urls";
+import {
+  POS_LOGIN_MUTATION,
+  POS_LOGOUT_MUTATION,
+  POS_SESSION_QUERY,
+  type PosSession,
+} from "@/lib/pos/documents";
+import { firstPayloadError, isUnpaired, toPosError, type PosError } from "@/lib/pos/errors";
+
+type LoginResult = { ok: true; session: PosSession } | { ok: false; error: PosError };
+
+type PosAuthValue = {
+  session: PosSession | null;
+  loading: boolean;
+  /** The server says this browser is not (or no longer) a paired device. */
+  unpaired: boolean;
+  refresh: () => Promise<PosSession | null>;
+  login: (handle: string, pin: string) => Promise<LoginResult>;
+  logout: () => Promise<void>;
+  setSession: (s: PosSession | null) => void;
+  can: (permission: string) => boolean;
+};
+
+const Ctx = createContext<PosAuthValue | null>(null);
+
+export function PosAuthProvider({ children }: { children: ReactNode }) {
+  const [session, setSession] = useState<PosSession | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [unpaired, setUnpaired] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const d = await gqlFetch<{ posSession: PosSession | null }>(POS_SESSION_QUERY);
+      setSession(d.posSession);
+      setUnpaired(false);
+      return d.posSession;
+    } catch (e) {
+      if (isUnpaired(e)) setUnpaired(true);
+      setSession(null);
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    // On the bare platform domain there is no company, so there is nothing to ask the server.
+    if (!isTenantHost()) {
+      setLoading(false);
+      return;
+    }
+    void refresh().finally(() => setLoading(false));
+  }, [refresh]);
+
+  // Coming back to the app (tablet woke up, tab switched): confirm the session is still alive.
+  useEffect(() => {
+    if (!session) return;
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [session, refresh]);
+
+  const login = useCallback(async (handle: string, pin: string): Promise<LoginResult> => {
+    try {
+      const d = await gqlFetch<{
+        posLogin: { success: boolean; session: PosSession | null; errors?: { message: string; code?: string }[] };
+      }>(POS_LOGIN_MUTATION, { input: { handle, pin } });
+      if (!d.posLogin.success || !d.posLogin.session) return { ok: false, error: firstPayloadError(d.posLogin.errors) };
+      await clearGraphQLCache(); // a new person: nothing cached for the last one may show
+      setSession(d.posLogin.session);
+      setUnpaired(false);
+      return { ok: true, session: d.posLogin.session };
+    } catch (e) {
+      if (isUnpaired(e)) setUnpaired(true);
+      return { ok: false, error: toPosError(e) };
+    }
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await gqlFetch(POS_LOGOUT_MUTATION);
+    } finally {
+      await clearGraphQLCache();
+      setSession(null);
+    }
+  }, []);
+
+  const value = useMemo<PosAuthValue>(
+    () => ({
+      session,
+      loading,
+      unpaired,
+      refresh,
+      login,
+      logout,
+      setSession,
+      can: (p) => !!session?.permissions.includes(p),
+    }),
+    [session, loading, unpaired, refresh, login, logout],
+  );
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function usePosAuth() {
+  const ctx = useContext(Ctx);
+  if (!ctx) throw new Error("usePosAuth must be used within PosAuthProvider");
+  return ctx;
+}
+ ->pos-shell.tsx -> // components/pos/pos-shell.tsx
+"use client";
+
+import { LockKeyhole, Smartphone, Tablet } from "lucide-react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, type ReactNode } from "react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { POS_IDLE_LOGOUT_MINUTES, POS_PERMISSIONS } from "@/lib/pos/config";
+import { cn } from "@/lib/utils";
+import { usePosAuth } from "./pos-auth-provider";
+import { useIdleLogout } from "./use-idle-logout";
+
+/**
+ * The POS screens, in the order a waiter reaches for them. `ready: false` entries are the next
+ * build step: they appear here (and in the right permission gate) the moment their page exists.
+ */
+const NAV = [
+  { href: "/pos/sell", label: "Sell", permission: POS_PERMISSIONS.sell, ready: true },
+  { href: "/pos/tabs", label: "Tabs", permission: POS_PERMISSIONS.sell, ready: false },
+  { href: "/pos/orders", label: "My orders", permission: POS_PERMISSIONS.sell, ready: false },
+  { href: "/pos/kitchen", label: "Kitchen", permission: POS_PERMISSIONS.viewKitchen, ready: false },
+  { href: "/pos/shift", label: "Shift", permission: POS_PERMISSIONS.manageShift, ready: false },
+] as const;
+
+export function PosShell({ children }: { children: ReactNode }) {
+  const { session, logout, can } = usePosAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  const lock = useCallback(async () => {
+    await logout();
+    router.replace("/pos/login");
+  }, [logout, router]);
+  useIdleLogout(POS_IDLE_LOGOUT_MINUTES, lock);
+
+  if (!session) return null;
+  const ModeIcon = session.mode === "station" ? Tablet : Smartphone;
+  const links = NAV.filter((n) => n.ready && can(n.permission));
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-background">
+      <header className="flex items-center gap-3 border-b px-4 py-2">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-semibold">{session.branchName}</p>
+          <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+            <ModeIcon className="size-3.5" />
+            {session.deviceName}
+          </p>
+        </div>
+        <div className="hidden text-right sm:block">
+          <p className="text-sm font-medium">{session.displayName}</p>
+          {session.mode === "station" && <Badge variant="secondary">Shared terminal</Badge>}
+        </div>
+        <Button variant="outline" size="lg" onClick={lock} className="h-12 gap-2">
+          <LockKeyhole className="size-4" />
+          Lock
+        </Button>
+      </header>
+
+      {links.length > 1 && (
+        <nav className="flex gap-1 overflow-x-auto border-b px-2 py-1.5" aria-label="Point of sale">
+          {links.map((l) => (
+            <Link
+              key={l.href}
+              href={l.href}
+              className={cn(
+                "shrink-0 rounded-xl px-4 py-3 text-base font-medium",
+                pathname === l.href ? "bg-primary text-primary-foreground" : "hover:bg-muted",
+              )}
+            >
+              {l.label}
+            </Link>
+          ))}
+        </nav>
+      )}
+
+      <main className="flex-1 p-4">{children}</main>
+    </div>
+  );
+}
+ -> require-pos-session.tsx -> // components/pos/require-pos-session.tsx
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, type ReactNode } from "react";
+
+import { Loading } from "@/components/loading";
+import { usePosAuth } from "./pos-auth-provider";
+
+/** POS twin of RequireAuth: not paired -> pair; not signed in -> sign in; must change PIN -> do it. */
+export function RequirePosSession({ children }: { children: ReactNode }) {
+  const { session, loading, unpaired } = usePosAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (loading) return;
+    if (unpaired) router.replace("/pos/pair");
+    else if (!session) router.replace("/pos/login");
+    else if (session.mustChangePin) router.replace("/pos/change-pin");
+  }, [loading, unpaired, session, router]);
+
+  if (loading) return <Loading />;
+  if (!session || session.mustChangePin) return null;
+  return <>{children}</>;
+}
+-> use-idle-logout.ts-> // components/pos/use-idle-logout.ts
+"use client";
+
+import { useEffect } from "react";
+
+/** Calls `onIdle` after `minutes` with no touch, click or key press. */
+export function useIdleLogout(minutes: number, onIdle: () => void) {
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const reset = () => {
+      clearTimeout(timer);
+      timer = setTimeout(onIdle, minutes * 60_000);
+    };
+    const events = ["pointerdown", "keydown", "touchstart"] as const;
+    events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
+    reset();
+    return () => {
+      clearTimeout(timer);
+      events.forEach((e) => window.removeEventListener(e, reset));
+    };
+  }, [minutes, onIdle]);
+}
+-> use-retry-countdown.ts-> // components/pos/use-retry-countdown.ts
+"use client";
+
+import { useEffect, useState } from "react";
+
+/** The "Try again in 12s" countdown the login form already uses, as a hook. */
+export function useRetryCountdown() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (seconds <= 0) return;
+    const t = setTimeout(() => setSeconds((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [seconds]);
+  return [seconds, setSeconds] as const;
+}
+-> waiter-tile.tsx-> // components/pos/waiter-tile.tsx
+"use client";
+
+import { cn } from "@/lib/utils";
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join("");
+
+export function WaiterTile({
+  name,
+  selected = false,
+  onClick,
+}: {
+  name: string;
+  selected?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={cn(
+        "flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border bg-card p-3 text-center transition",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]",
+        selected ? "border-primary bg-primary/5 ring-2 ring-primary" : "hover:bg-muted",
+      )}
+    >
+      <span className="flex size-12 items-center justify-center rounded-full bg-muted text-base font-semibold">
+        {initials(name)}
+      </span>
+      <span className="w-full truncate text-sm font-medium">{name}</span>
+    </button>
+  );
+}
+ ->apollo-provider.tsx ->// components/apollo-provider.tsx
 "use client";
 
 import type { ReactNode } from "react";
@@ -2848,6 +3693,7 @@ import {
   Shield,
   LogOut,
   ChevronsUpDown,
+  Tablet, UserCheck,
 } from "lucide-react";
 import { useCompanyLogo } from "@/lib/use-company-logo";
 
@@ -2877,6 +3723,8 @@ const links = [
     icon: Shield,
     founderOnly: true,
   },
+  { href: "/dashboard/pos/waitstaff", label: "Waitstaff", icon: UserCheck, permission: "pos.manage_waitstaff" },
+  { href: "/dashboard/pos/devices",   label: "POS devices", icon: Tablet,    permission: "pos.manage_devices" },
 ];
 
 export function AppSidebar() {
@@ -3398,7 +4246,7 @@ import {
   useEffect,
   useState,
 } from "react";
-
+import { usePathname } from "next/navigation";
 type ImageRef = { url: string; name: string } | null;
 
 type User = {
@@ -3430,6 +4278,8 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const isPos = pathname?.startsWith("/pos") ?? false;
   const [user, setUser] = useState<User | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -3462,12 +4312,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  useEffect(() => {
-    (async () => {
-      await refetch();
-      setLoading(false);
-    })();
-  }, []);
+useEffect(() => {
+    if (isPos) { setLoading(false); return; }   // <-- new
+    (async () => { await refetch(); setLoading(false); })();
+  }, [isPos]);
 
   useEffect(() => {
     const onFocus = () => {
@@ -5880,7 +6728,587 @@ export default function RegisterPage() {
 
 
 
--> login -> page.tsx -> "use client";
+->pos -> (app) -> sell -> page.tsx ->// app/pos/(app)/sell/page.tsx
+//
+// Placeholder home until orders exist (next build step). It is useful today: on a shared
+// terminal the button runs the real PIN-approval flow end to end, so you can test the exact
+// call every order and payment action will make.
+"use client";
+
+import { useState } from "react";
+
+import { useActingApproval } from "@/components/pos/acting-approval-provider";
+import { usePosAuth } from "@/components/pos/pos-auth-provider";
+import { Button } from "@/components/ui/button";
+
+export default function SellPage() {
+  const { session, can } = usePosAuth();
+  const { requestApproval } = useActingApproval();
+  const [who, setWho] = useState<string | null>(null);
+  if (!session) return null;
+
+  return (
+    <div className="mx-auto max-w-xl space-y-6 py-6">
+      <div>
+        <h1 className="text-3xl font-semibold tracking-tight">Ready to sell</h1>
+        <p className="mt-1 text-muted-foreground">
+          {session.displayName} at {session.branchName}. Tabs, orders and the kitchen screen arrive in the next step.
+        </p>
+      </div>
+
+      {session.mode === "station" && can("pos.act_for_waiters") ? (
+        <div className="space-y-3 rounded-2xl border p-4">
+          <p className="text-sm text-muted-foreground">
+            This is a shared terminal: every order is recorded under the PIN of the waiter who placed it. Try it:
+          </p>
+          <Button size="lg" className="h-14 w-full text-base" onClick={async () => setWho((await requestApproval({ fresh: true }))?.waiterName ?? null)}>
+            Post as a waiter
+          </Button>
+          {who && (
+            <p role="status" className="text-sm">
+              Approved: this action would be recorded for <strong>{who}</strong>.
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="rounded-2xl border p-4 text-sm text-muted-foreground">
+          This is your own phone: everything you do is recorded under your name.
+        </p>
+      )}
+    </div>
+  );
+}
+-> layout.tsx -> // app/pos/(app)/layout.tsx
+//
+// Everything signed-in lives under here. The (app) folder is a route group: it adds this
+// layout without adding "(app)" to the address, so the pages stay at /pos/sell, /pos/tabs ...
+import type { ReactNode } from "react";
+
+import { ActingApprovalProvider } from "@/components/pos/acting-approval-provider";
+import { PosShell } from "@/components/pos/pos-shell";
+import { RequirePosSession } from "@/components/pos/require-pos-session";
+
+export default function PosAppLayout({ children }: { children: ReactNode }) {
+  return (
+    <RequirePosSession>
+      <ActingApprovalProvider>
+        <PosShell>{children}</PosShell>
+      </ActingApprovalProvider>
+    </RequirePosSession>
+  );
+}
+-> change-pin ->page.tsx ->// app/pos/change-pin/page.tsx
+//
+// A manager hands out a temporary PIN. The waiter must replace it with their own before selling.
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import { Loading } from "@/components/loading";
+import { PinPad } from "@/components/pos/pin-pad";
+import { usePosAuth } from "@/components/pos/pos-auth-provider";
+import { gqlFetch } from "@/lib/graphql-client";
+import { CHANGE_POS_PIN_MUTATION, type PosSession } from "@/lib/pos/documents";
+import { firstPayloadError, toPosError } from "@/lib/pos/errors";
+
+type Step = "current" | "new" | "confirm";
+const TITLE: Record<Step, string> = {
+  current: "Enter your current PIN",
+  new: "Choose a new PIN",
+  confirm: "Enter the new PIN again",
+};
+
+export default function ChangePinPage() {
+  const router = useRouter();
+  const { session, loading, unpaired, setSession } = usePosAuth();
+  const [step, setStep] = useState<Step>("current");
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (loading) return;
+    if (unpaired) router.replace("/pos/pair");
+    else if (!session) router.replace("/pos/login");
+  }, [loading, session, unpaired, router]);
+
+  const restart = (message: string) => {
+    setError(message);
+    setCurrent("");
+    setNext("");
+    setPin("");
+    setStep("current");
+  };
+
+  const advance = async () => {
+    setError(undefined);
+    if (step === "current") {
+      setCurrent(pin);
+      setPin("");
+      return setStep("new");
+    }
+    if (step === "new") {
+      setNext(pin);
+      setPin("");
+      return setStep("confirm");
+    }
+    if (pin !== next) {
+      setPin("");
+      setNext("");
+      setStep("new");
+      return setError("The two PINs didn't match. Choose your new PIN again.");
+    }
+    setBusy(true);
+    try {
+      const d = await gqlFetch<{
+        changePosPin: { success: boolean; session: PosSession | null; errors?: { message: string; code?: string }[] };
+      }>(CHANGE_POS_PIN_MUTATION, { input: { currentPin: current, newPin: next } });
+      if (d.changePosPin.success && d.changePosPin.session) {
+        setSession(d.changePosPin.session);
+        return router.replace("/pos/sell");
+      }
+      restart(firstPayloadError(d.changePosPin.errors).message);
+    } catch (e) {
+      restart(toPosError(e).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading || !session) return <Loading />;
+
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-8">
+      <header className="mb-4 text-center">
+        <h1 className="text-3xl font-semibold tracking-tight">{TITLE[step]}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {step === "new" ? "5 or 6 digits. Not a repeat like 11111 or a run like 12345." : `Signed in as ${session.displayName}`}
+        </p>
+      </header>
+      <PinPad
+        key={step}
+        value={pin}
+        onChange={setPin}
+        onSubmit={advance}
+        busy={busy}
+        error={error}
+        submitLabel={step === "confirm" ? "Save PIN" : "Next"}
+      />
+    </div>
+  );
+}
+-> find->page.tsx -> // app/pos/find/page.tsx
+//
+// Platform site only. The owner's (or a co-founder's) email finds the business, then we hand the
+// device over to that business's own address. The email is never kept, only the public name.
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Store } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+
+import { useRetryCountdown } from "@/components/pos/use-retry-countdown";
+import { Field, FormError } from "@/components/form-field";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { emailField } from "@/lib/forms/schemas";
+import { gqlFetch } from "@/lib/graphql-client";
+import { FIND_COMPANIES_FOR_POS_QUERY, type PosCompanyLookup } from "@/lib/pos/documents";
+import { toPosError } from "@/lib/pos/errors";
+import { recallCompany, rememberCompany, type RememberedCompany } from "@/lib/pos/remember";
+import { isTenantHost } from "@/lib/pos/urls";
+
+const schema = z.object({ identifier: emailField("Owner's email") });
+type Values = z.infer<typeof schema>;
+
+export default function FindBusinessPage() {
+  const router = useRouter();
+  const [matches, setMatches] = useState<PosCompanyLookup[] | null>(null);
+  const [last, setLast] = useState<RememberedCompany | null>(null);
+  const [wait, setWait] = useRetryCountdown();
+  const {
+    register,
+    handleSubmit,
+    setError,
+    clearErrors,
+    formState: { errors, isSubmitting },
+  } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { identifier: "" } });
+
+  useEffect(() => {
+    if (isTenantHost()) router.replace("/pos"); // already on a business: nothing to find
+    else setLast(recallCompany());
+  }, [router]);
+
+  const open = (c: RememberedCompany) => {
+    rememberCompany(c);
+    window.location.assign(c.appUrl);
+  };
+
+  const onSubmit = async ({ identifier }: Values) => {
+    if (wait > 0) return;
+    clearErrors("root.server");
+    setMatches(null);
+    try {
+      const d = await gqlFetch<{ findCompaniesForPos: PosCompanyLookup[] }>(FIND_COMPANIES_FOR_POS_QUERY, { identifier });
+      const found = d.findCompaniesForPos;
+      if (found.length === 1) return open(found[0]);
+      if (found.length === 0) {
+        setError("root.server", {
+          message: "We couldn't find a business for that email. Use the email of the owner or a co-founder.",
+        });
+      }
+      setMatches(found);
+    } catch (e) {
+      const pe = toPosError(e);
+      if (pe.code === "RATE_LIMITED" && pe.retryAfter) setWait(pe.retryAfter);
+      else setError("root.server", { message: pe.message });
+    }
+  };
+
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4 py-10">
+      <Store className="mb-4 size-10" aria-hidden />
+      <h1 className="text-3xl font-semibold tracking-tight">Open your business</h1>
+      <p className="mt-2 text-muted-foreground">Enter the email the owner signed up with. You only do this once on this device.</p>
+
+      {last && (
+        <Button variant="outline" size="lg" className="mt-6 h-14 justify-start text-base" onClick={() => open(last)}>
+          Continue to {last.name}
+        </Button>
+      )}
+
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="mt-6 space-y-4">
+        <Field label="Owner's email" htmlFor="identifier" error={errors.identifier?.message}>
+          <Input id="identifier" type="email" inputMode="email" autoComplete="off" className="h-12 text-base" {...register("identifier")} />
+        </Field>
+        <FormError message={errors.root?.server?.message} />
+        <Button type="submit" size="lg" className="h-12 w-full text-base" disabled={isSubmitting || wait > 0}>
+          {isSubmitting ? "Looking…" : wait > 0 ? `Try again in ${wait}s` : "Find my business"}
+        </Button>
+      </form>
+
+      {matches && matches.length > 1 && (
+        <div className="mt-6 space-y-2">
+          <p className="text-sm text-muted-foreground">Which one?</p>
+          {matches.map((m) => (
+            <Button key={m.slug} variant="outline" size="lg" className="h-14 w-full justify-start text-base" onClick={() => open(m)}>
+              {m.name}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+-> login ->page.tsx ->// app/pos/login/page.tsx
+//
+// Name + PIN on a paired device. Tap your name (or type it), then your PIN. The server counts
+// wrong PINs per waiter and locks them after a few tries, so a guess costs the guesser.
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import { Loading } from "@/components/loading";
+import { PinPad } from "@/components/pos/pin-pad";
+import { usePosAuth } from "@/components/pos/pos-auth-provider";
+import { useRetryCountdown } from "@/components/pos/use-retry-countdown";
+import { WaiterTile } from "@/components/pos/waiter-tile";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { gqlFetch } from "@/lib/graphql-client";
+import {
+  POS_DEVICE_STATUS_QUERY,
+  POS_ROSTER_QUERY,
+  type PosDeviceStatus,
+  type PosRosterEntry,
+} from "@/lib/pos/documents";
+import { isUnpaired } from "@/lib/pos/errors";
+import { isTenantHost } from "@/lib/pos/urls";
+
+export default function PosLoginPage() {
+  const router = useRouter();
+  const { session, loading, login } = usePosAuth();
+  const [status, setStatus] = useState<PosDeviceStatus | null>(null);
+  const [roster, setRoster] = useState<PosRosterEntry[] | null>(null);
+  const [typing, setTyping] = useState(false);
+  const [handle, setHandle] = useState("");
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useRetryCountdown();
+
+  // Already signed in (e.g. pressed back): go to work.
+  useEffect(() => {
+    if (!loading && session) router.replace(session.mustChangePin ? "/pos/change-pin" : "/pos/sell");
+  }, [loading, session, router]);
+
+  useEffect(() => {
+    if (!isTenantHost()) return void router.replace("/pos/find");
+    (async () => {
+      try {
+        const s = await gqlFetch<{ posDeviceStatus: PosDeviceStatus }>(POS_DEVICE_STATUS_QUERY);
+        if (!s.posDeviceStatus.paired) return router.replace("/pos/pair");
+        setStatus(s.posDeviceStatus);
+        const r = await gqlFetch<{ posRoster: PosRosterEntry[] }>(POS_ROSTER_QUERY);
+        setRoster(r.posRoster);
+        if (r.posRoster.length === 1) setHandle(r.posRoster[0].handle); // a phone assigned to one waiter
+        if (r.posRoster.length === 0) setTyping(true);
+      } catch (e) {
+        if (isUnpaired(e)) router.replace("/pos/pair");
+        else {
+          setRoster([]);
+          setTyping(true);
+        }
+      }
+    })();
+  }, [router]);
+
+  const submit = async () => {
+    if (!handle.trim() || busy || wait > 0) return;
+    setBusy(true);
+    setError(undefined);
+    const r = await login(handle.trim(), pin);
+    setBusy(false);
+    setPin("");
+    if (r.ok) return router.replace(r.session.mustChangePin ? "/pos/change-pin" : "/pos/sell");
+    if (r.error.code === "RATE_LIMITED" && r.error.retryAfter) setWait(r.error.retryAfter);
+    setError(r.error.message);
+  };
+
+  if (!status || roster === null) return <Loading />;
+
+  const chosen = roster.find((w) => w.handle === handle);
+  const showPad = !!handle.trim() && (!typing || handle.trim().length >= 2);
+
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-8">
+      <header className="mb-6 text-center">
+        <h1 className="text-3xl font-semibold tracking-tight">{chosen ? `Hi ${chosen.displayName}` : "Who's working?"}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {status.deviceName} · {status.branchName}
+        </p>
+      </header>
+
+      {!handle && !typing && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {roster.map((w) => (
+              <WaiterTile key={w.handle} name={w.displayName} onClick={() => setHandle(w.handle)} />
+            ))}
+          </div>
+          <Button variant="ghost" className="w-full" onClick={() => setTyping(true)}>
+            My name isn't here
+          </Button>
+        </div>
+      )}
+
+      {typing && !chosen && (
+        <div className="mb-4 space-y-2">
+          <label htmlFor="handle" className="text-sm font-medium">
+            Your name
+          </label>
+          <Input
+            id="handle"
+            value={handle}
+            onChange={(e) => setHandle(e.target.value.toLowerCase())}
+            autoCapitalize="none"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
+            className="h-12 text-base"
+          />
+        </div>
+      )}
+
+      {showPad && (
+        <>
+          <PinPad
+            value={pin}
+            onChange={setPin}
+            onSubmit={submit}
+            busy={busy}
+            disabled={wait > 0}
+            error={wait > 0 ? `Too many tries. Wait ${wait}s.` : error}
+            submitLabel="Sign in"
+            autoFocus={!typing || !!chosen}
+          />
+          {roster.length > 1 && (
+            <Button
+              variant="ghost"
+              className="mx-auto mt-3"
+              onClick={() => {
+                setHandle("");
+                setPin("");
+                setError(undefined);
+                setTyping(false);
+              }}
+            >
+              Not you?
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+->pair -> page.tsx ->// app/pos/pair/page.tsx
+//
+// A manager creates a one-time code in the back office (POS devices) and reads it out. Entering
+// it here makes THIS browser a paired device. Without that, a PIN is useless: the sign-in
+// screen refuses to run on an unpaired browser.
+"use client";
+
+import { MonitorSmartphone } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import { Loading } from "@/components/loading";
+import { usePosAuth } from "@/components/pos/pos-auth-provider";
+import { useRetryCountdown } from "@/components/pos/use-retry-countdown";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { gqlFetch } from "@/lib/graphql-client";
+import { PAIR_POS_DEVICE_MUTATION, type PosDeviceStatus } from "@/lib/pos/documents";
+import { firstPayloadError, toPosError } from "@/lib/pos/errors";
+import { isTenantHost, platformUrl } from "@/lib/pos/urls";
+
+const CODE_CHARS = 8;
+/** "abcd1234" -> "ABCD-1234": the same grouping the manager sees. */
+const format = (raw: string) => {
+  const c = raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, CODE_CHARS);
+  return c.length > 4 ? `${c.slice(0, 4)}-${c.slice(4)}` : c;
+};
+
+export default function PairDevicePage() {
+  const router = useRouter();
+  const { refresh } = usePosAuth();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useRetryCountdown();
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    if (!isTenantHost()) router.replace("/pos/find");
+    else setReady(true);
+  }, [router]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy || wait > 0 || code.replace("-", "").length < CODE_CHARS) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const d = await gqlFetch<{
+        pairPosDevice: { success: boolean; status: PosDeviceStatus | null; errors?: { message: string; code?: string }[] };
+      }>(PAIR_POS_DEVICE_MUTATION, { input: { code } });
+      if (d.pairPosDevice.success) {
+        await refresh();
+        router.replace("/pos/login");
+        return;
+      }
+      setError(firstPayloadError(d.pairPosDevice.errors).message);
+    } catch (err) {
+      const pe = toPosError(err);
+      if (pe.code === "RATE_LIMITED" && pe.retryAfter) setWait(pe.retryAfter);
+      setError(pe.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!ready) return <Loading />;
+
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4 py-10">
+      <MonitorSmartphone className="mb-4 size-10" aria-hidden />
+      <h1 className="text-3xl font-semibold tracking-tight">Pair this device</h1>
+      <p className="mt-2 text-muted-foreground">
+        Ask a manager for a pairing code. In the back office it is under POS devices, and it works once for 10 minutes.
+      </p>
+      <form onSubmit={submit} className="mt-6 space-y-4">
+        <Input
+          value={code}
+          onChange={(e) => setCode(format(e.target.value))}
+          inputMode="text"
+          autoCapitalize="characters"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          aria-label="Pairing code"
+          aria-invalid={!!error}
+          placeholder="ABCD-EFGH"
+          className="h-16 text-center font-mono text-3xl tracking-widest"
+        />
+        <p role="alert" className="min-h-5 text-sm text-destructive">
+          {wait > 0 ? `Too many tries. Wait ${wait}s.` : error}
+        </p>
+        <Button type="submit" size="lg" className="h-14 w-full text-lg" disabled={busy || wait > 0 || code.length < CODE_CHARS + 1}>
+          {busy ? "Pairing…" : "Pair device"}
+        </Button>
+      </form>
+      <a href={platformUrl("/pos/find")} className="mt-6 text-center text-sm text-muted-foreground underline">
+        This isn't my business
+      </a>
+    </div>
+  );
+}
+->layout.tsx ->// app/pos/layout.tsx
+//
+// The point of sale is its own world: none of the back-office providers (company, branch,
+// sidebar) are mounted here, because a POS session is not allowed to read that data.
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+
+import { PosAuthProvider } from "@/components/pos/pos-auth-provider";
+
+export const metadata: Metadata = { title: "Point of sale" };
+
+export default function PosLayout({ children }: { children: ReactNode }) {
+  return <PosAuthProvider>{children}</PosAuthProvider>;
+}
+-> page.tsx -> // app/pos/page.tsx
+//
+// The front door. It only decides where this device should be and sends it there:
+//   platform site            -> find the business
+//   business site, unpaired  -> pair
+//   paired, signed out       -> sign in
+//   signed in                -> sell
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+
+import { Loading } from "@/components/loading";
+import { usePosAuth } from "@/components/pos/pos-auth-provider";
+import { gqlFetch } from "@/lib/graphql-client";
+import { POS_DEVICE_STATUS_QUERY, type PosDeviceStatus } from "@/lib/pos/documents";
+import { isUnpaired } from "@/lib/pos/errors";
+import { isTenantHost } from "@/lib/pos/urls";
+
+export default function PosEntry() {
+  const router = useRouter();
+  const { session, loading } = usePosAuth();
+
+  useEffect(() => {
+    if (loading) return;
+    if (!isTenantHost()) return router.replace("/pos/find");
+    if (session) return router.replace(session.mustChangePin ? "/pos/change-pin" : "/pos/sell");
+    gqlFetch<{ posDeviceStatus: PosDeviceStatus }>(POS_DEVICE_STATUS_QUERY)
+      .then((d) => router.replace(d.posDeviceStatus.paired ? "/pos/login" : "/pos/pair"))
+      .catch((e) => router.replace(isUnpaired(e) ? "/pos/pair" : "/pos/login"));
+  }, [loading, session, router]);
+
+  return <Loading />;
+}
+->login -> page.tsx -> "use client";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -6525,7 +7953,600 @@ export function SummaryCard({ label, value }: { label: string; value: string | n
       </CardContent>
     </Card>
   );
-} -> users ->bulk-action-button.tsx -> "use client";
+}->pos ->devices ->page.tsx ->// app/dashboard/pos/devices/page.tsx
+"use client";
+
+import { Plus, Smartphone, Tablet } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "react-toastify";
+
+import { useAuth } from "@/components/auth-provider";
+import { useBranch } from "@/components/branch-provider";
+import { useConfirm } from "@/components/confirm-provider";
+import { Loading } from "@/components/loading";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { GraphQLError, gqlFetch } from "@/lib/graphql-client";
+import { POS_PERMISSIONS } from "@/lib/pos/config";
+import {
+  CREATE_POS_PAIRING_CODE_MUTATION,
+  POS_DEVICES_QUERY,
+  POS_WAITSTAFF_QUERY,
+  REVOKE_POS_DEVICE_MUTATION,
+  type PosDevice,
+  type PosMode,
+  type PosWaiter,
+} from "@/lib/pos/documents";
+
+const SELECT = "h-10 w-full rounded-md border bg-background px-3 text-sm";
+
+export default function PosDevicesPage() {
+  const { hasPermission } = useAuth();
+  if (!hasPermission(POS_PERMISSIONS.manageDevices)) {
+    return <p className="mx-auto max-w-lg py-16 text-sm text-muted-foreground">You don't have permission to manage POS devices.</p>;
+  }
+  return <Devices />;
+}
+
+function Devices() {
+  const confirm = useConfirm();
+  const [devices, setDevices] = useState<PosDevice[] | null>(null);
+  const [waiters, setWaiters] = useState<PosWaiter[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    try {
+      const d = await gqlFetch<{ posDevices: PosDevice[] }>(POS_DEVICES_QUERY, { includeRevoked: false });
+      setDevices(d.posDevices);
+    } catch (e) {
+      toast.error(e instanceof GraphQLError ? e.message : "Could not load devices.");
+      setDevices([]);
+    }
+    // Needed only to lock a phone to one waiter; a manager without waitstaff access just can't.
+    try {
+      const w = await gqlFetch<{ posWaitstaff: PosWaiter[] }>(POS_WAITSTAFF_QUERY);
+      setWaiters(w.posWaitstaff.filter((x) => x.isActive));
+    } catch {
+      setWaiters([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const revoke = async (d: PosDevice) => {
+    const ok = await confirm({
+      title: `Remove ${d.name}?`,
+      description: "It stops working straight away, even if someone is signed in on it. To use it again, pair it with a new code.",
+      confirmLabel: "Remove device",
+      destructive: true,
+    });
+    if (!ok) return;
+    setBusyId(d.id);
+    try {
+      const r = await gqlFetch<{ revokePosDevice: { success: boolean; errors?: { message: string }[] } }>(
+        REVOKE_POS_DEVICE_MUTATION,
+        { deviceId: d.id },
+      );
+      if (r.revokePosDevice.success) {
+        toast.success("Device removed.");
+        await reload();
+      } else toast.error(r.revokePosDevice.errors?.[0]?.message ?? "Could not remove the device.");
+    } catch (e) {
+      toast.error(e instanceof GraphQLError ? e.message : "Something went wrong.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  if (devices === null) return <Loading variant="section" />;
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">POS devices</h1>
+          <p className="text-sm text-muted-foreground">
+            Tablets and phones that may open the point of sale. A waiter's PIN only works on a paired device.
+          </p>
+        </div>
+        <Button onClick={() => setCreating(true)}>
+          <Plus className="mr-1 size-4" /> Pair a device
+        </Button>
+      </div>
+
+      {devices.length === 0 ? (
+        <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">
+          No devices yet. Pair the tablet at the till or a waiter's phone to get started.
+        </p>
+      ) : (
+        <ul className="divide-y rounded-xl border">
+          {devices.map((d) => {
+            const Icon = d.mode === "station" ? Tablet : Smartphone;
+            return (
+              <li key={d.id} className="flex items-center gap-4 p-4">
+                <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{d.name}</p>
+                  <p className="truncate text-sm text-muted-foreground">
+                    {d.branchName}
+                    {d.assignedUserName ? ` · ${d.assignedUserName}'s phone` : ""}
+                    {" · "}
+                    {d.lastSeenAt ? `last used ${new Date(d.lastSeenAt).toLocaleString()}` : "not used yet"}
+                  </p>
+                </div>
+                <Badge variant="secondary">{d.mode === "station" ? "Shared terminal" : "Personal phone"}</Badge>
+                <Button variant="outline" size="sm" disabled={busyId === d.id} onClick={() => revoke(d)}>
+                  Remove
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <PairDialog open={creating} onOpenChange={setCreating} waiters={waiters} onCreated={reload} />
+    </div>
+  );
+}
+
+function PairDialog({
+  open,
+  onOpenChange,
+  waiters,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  waiters: PosWaiter[];
+  onCreated: () => void | Promise<void>;
+}) {
+  const { branches } = useBranch();
+  const [name, setName] = useState("");
+  const [mode, setMode] = useState<PosMode>("station");
+  const [branchId, setBranchId] = useState("");
+  const [assignedUserId, setAssignedUserId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [issued, setIssued] = useState<{ code: string; expiresAt: string } | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setName("");
+    setMode("station");
+    setAssignedUserId("");
+    setIssued(null);
+    setBranchId(branches[0]?.id ?? "");
+  }, [open, branches]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await gqlFetch<{
+        createPosPairingCode: { success: boolean; pairing: { code: string; expiresAt: string } | null; errors?: { message: string }[] };
+      }>(CREATE_POS_PAIRING_CODE_MUTATION, {
+        input: { name, mode, branchId, assignedUserId: mode === "personal" && assignedUserId ? assignedUserId : null },
+      });
+      if (r.createPosPairingCode.success && r.createPosPairingCode.pairing) {
+        setIssued(r.createPosPairingCode.pairing);
+        await onCreated();
+      } else toast.error(r.createPosPairingCode.errors?.[0]?.message ?? "Could not create a pairing code.");
+    } catch (err) {
+      toast.error(err instanceof GraphQLError ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{issued ? "Enter this code on the device" : "Pair a device"}</DialogTitle>
+        </DialogHeader>
+
+        {issued ? (
+          <CodeView code={issued.code} expiresAt={issued.expiresAt} onDone={() => onOpenChange(false)} />
+        ) : (
+          <form onSubmit={submit} className="space-y-4">
+            <div>
+              <Label htmlFor="dev-name">Device name</Label>
+              <Input id="dev-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Bar tablet" required maxLength={80} />
+            </div>
+
+            <fieldset className="grid grid-cols-2 gap-3">
+              <legend className="mb-1 text-sm font-medium">What is it?</legend>
+              {(
+                [
+                  ["station", "Shared terminal", "One tablet at the till. Waiters post with their own PIN."],
+                  ["personal", "Personal phone", "A waiter's own phone. Everything is under their name."],
+                ] as const
+              ).map(([value, title, hint]) => (
+                <label
+                  key={value}
+                  className={`cursor-pointer rounded-xl border p-3 text-sm ${mode === value ? "border-primary ring-2 ring-primary" : "hover:bg-muted"}`}
+                >
+                  <input type="radio" name="mode" className="sr-only" checked={mode === value} onChange={() => setMode(value)} />
+                  <span className="block font-medium">{title}</span>
+                  <span className="text-muted-foreground">{hint}</span>
+                </label>
+              ))}
+            </fieldset>
+
+            <div>
+              <Label htmlFor="dev-branch">Branch</Label>
+              <select id="dev-branch" className={SELECT} value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {mode === "personal" && (
+              <div>
+                <Label htmlFor="dev-user">Lock to one waiter (optional)</Label>
+                <select id="dev-user" className={SELECT} value={assignedUserId} onChange={(e) => setAssignedUserId(e.target.value)}>
+                  <option value="">Any waiter on this branch</option>
+                  {waiters.map((w) => (
+                    <option key={w.userId} value={w.userId}>
+                      {w.firstName} {w.lastName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy || !name.trim() || !branchId}>
+                {busy ? "Creating…" : "Create code"}
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CodeView({ code, expiresAt, onDone }: { code: string; expiresAt: string; onDone: () => void }) {
+  const [left, setLeft] = useState(() => Math.max(0, Math.round((new Date(expiresAt).getTime() - Date.now()) / 1000)));
+  useEffect(() => {
+    const t = setInterval(() => setLeft(Math.max(0, Math.round((new Date(expiresAt).getTime() - Date.now()) / 1000))), 1000);
+    return () => clearInterval(t);
+  }, [expiresAt]);
+  const mm = String(Math.floor(left / 60)).padStart(2, "0");
+  const ss = String(left % 60).padStart(2, "0");
+
+  return (
+    <div className="space-y-4 text-center">
+      <p className="font-mono text-5xl font-semibold tracking-widest" aria-label={`Pairing code ${code.split("").join(" ")}`}>
+        {code}
+      </p>
+      <p className="text-sm text-muted-foreground" role="timer">
+        {left > 0 ? `Works once, for ${mm}:${ss} more.` : "This code has expired. Create a new one."}
+      </p>
+      <p className="text-sm">
+        On the device, open <strong>{typeof window !== "undefined" ? `${window.location.origin}/pos` : "/pos"}</strong> and type the code.
+      </p>
+      <DialogFooter>
+        <Button onClick={onDone}>Done</Button>
+      </DialogFooter>
+    </div>
+  );
+}
+->waitstaff ->page.tsx -> // app/dashboard/pos/waitstaff/page.tsx
+"use client";
+
+import { Plus } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "react-toastify";
+
+import { useAuth } from "@/components/auth-provider";
+import { useBranch } from "@/components/branch-provider";
+import { useConfirm } from "@/components/confirm-provider";
+import { Loading } from "@/components/loading";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { GraphQLError, gqlFetch } from "@/lib/graphql-client";
+import { POS_PERMISSIONS } from "@/lib/pos/config";
+import {
+  CREATE_WAITER_MUTATION,
+  POS_WAITSTAFF_QUERY,
+  RESET_POS_PIN_MUTATION,
+  SET_POS_ACCESS_ACTIVE_MUTATION,
+  UNLOCK_POS_CREDENTIAL_MUTATION,
+  type PosWaiter,
+} from "@/lib/pos/documents";
+import { generatePin, suggestHandle } from "@/lib/pos/pin";
+
+type Result = { success: boolean; errors?: { message: string }[] };
+
+export default function WaitstaffPage() {
+  const { hasPermission } = useAuth();
+  if (!hasPermission(POS_PERMISSIONS.manageWaitstaff)) {
+    return <p className="mx-auto max-w-lg py-16 text-sm text-muted-foreground">You don't have permission to manage waitstaff.</p>;
+  }
+  return <Waitstaff />;
+}
+
+function Waitstaff() {
+  const confirm = useConfirm();
+  const [rows, setRows] = useState<PosWaiter[] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [resetFor, setResetFor] = useState<PosWaiter | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    try {
+      setRows((await gqlFetch<{ posWaitstaff: PosWaiter[] }>(POS_WAITSTAFF_QUERY)).posWaitstaff);
+    } catch (e) {
+      toast.error(e instanceof GraphQLError ? e.message : "Could not load waitstaff.");
+      setRows([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const run = async (w: PosWaiter, doc: string, variables: Record<string, unknown>, key: string, ok: string) => {
+    setBusyId(w.userId);
+    try {
+      const d = await gqlFetch<Record<string, Result>>(doc, variables);
+      if (d[key].success) {
+        toast.success(ok);
+        await reload();
+      } else toast.error(d[key].errors?.[0]?.message ?? "Something went wrong.");
+    } catch (e) {
+      toast.error(e instanceof GraphQLError ? e.message : "Something went wrong.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const toggleActive = async (w: PosWaiter) => {
+    if (w.isActive) {
+      const ok = await confirm({
+        title: `Stop ${w.firstName} signing in?`,
+        description: "They can no longer open the point of sale. Their past orders and commission stay on record.",
+        confirmLabel: "Stop access",
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    await run(w, SET_POS_ACCESS_ACTIVE_MUTATION, { input: { userId: w.userId, isActive: !w.isActive } },
+      "setPosAccessActive", w.isActive ? "Access stopped." : "Access restored.");
+  };
+
+  if (rows === null) return <Loading variant="section" />;
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">Waitstaff</h1>
+          <p className="text-sm text-muted-foreground">People who sign in to the point of sale with a name and PIN. They can't open the back office.</p>
+        </div>
+        <Button onClick={() => setAdding(true)}>
+          <Plus className="mr-1 size-4" /> Add waitstaff
+        </Button>
+      </div>
+
+      {rows.length === 0 ? (
+        <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">No waitstaff yet.</p>
+      ) : (
+        <ul className="divide-y rounded-xl border">
+          {rows.map((w) => (
+            <li key={w.userId} className="flex flex-wrap items-center gap-3 p-4">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">
+                  {w.firstName} {w.lastName}
+                </p>
+                <p className="text-sm text-muted-foreground">Signs in as “{w.handle}”</p>
+              </div>
+              {!w.isActive && <Badge variant="secondary">No access</Badge>}
+              {w.isLocked && <Badge variant="destructive">Locked</Badge>}
+              {w.mustChangePin && <Badge variant="outline">Temporary PIN</Badge>}
+              {w.isLocked && (
+                <Button size="sm" variant="outline" disabled={busyId === w.userId}
+                  onClick={() => run(w, UNLOCK_POS_CREDENTIAL_MUTATION, { userId: w.userId }, "unlockPosCredential", "Unlocked.")}>
+                  Unlock
+                </Button>
+              )}
+              <Button size="sm" variant="outline" disabled={busyId === w.userId} onClick={() => setResetFor(w)}>
+                Reset PIN
+              </Button>
+              <Button size="sm" variant="outline" disabled={busyId === w.userId} onClick={() => toggleActive(w)}>
+                {w.isActive ? "Stop access" : "Restore access"}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <AddDialog open={adding} onOpenChange={setAdding} onSaved={reload} />
+      <ResetDialog waiter={resetFor} onClose={() => setResetFor(null)} onSaved={reload} />
+    </div>
+  );
+}
+
+const PERMS: { codename: string; label: string; founderOnly?: boolean }[] = [
+  { codename: POS_PERMISSIONS.sell, label: "Take orders and manage tabs" },
+  { codename: POS_PERMISSIONS.takePayment, label: "Take payments and print receipts" },
+  { codename: POS_PERMISSIONS.viewKitchen, label: "Use the kitchen display" },
+  { codename: POS_PERMISSIONS.manageShift, label: "Open and close their own shift" },
+  { codename: POS_PERMISSIONS.actForWaiters, label: "Run a shared terminal (other waiters post with their own PIN)", founderOnly: true },
+];
+
+function AddDialog({ open, onOpenChange, onSaved }: { open: boolean; onOpenChange: (o: boolean) => void; onSaved: () => void | Promise<void> }) {
+  const { user } = useAuth();
+  const { branches } = useBranch();
+  const [first, setFirst] = useState("");
+  const [last, setLast] = useState("");
+  const [handle, setHandle] = useState("");
+  const [handleTouched, setHandleTouched] = useState(false);
+  const [pin, setPin] = useState("");
+  const [perms, setPerms] = useState<string[]>([POS_PERMISSIONS.sell, POS_PERMISSIONS.takePayment, POS_PERMISSIONS.manageShift]);
+  const [branchIds, setBranchIds] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setFirst(""); setLast(""); setHandle(""); setHandleTouched(false);
+    setPin(generatePin());
+    setPerms([POS_PERMISSIONS.sell, POS_PERMISSIONS.takePayment, POS_PERMISSIONS.manageShift]);
+    setBranchIds(branches.length === 1 ? [branches[0].id] : []);
+  }, [open, branches]);
+
+  const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (branches.length > 1 && branchIds.length === 0) return toast.error("Choose at least one branch.");
+    setBusy(true);
+    try {
+      const d = await gqlFetch<{ createWaiter: Result }>(CREATE_WAITER_MUTATION, {
+        input: {
+          firstName: first, lastName: last, handle, pin,
+          permissionCodenames: perms,
+          branchIds: branches.length > 1 ? branchIds : null,
+        },
+      });
+      if (d.createWaiter.success) {
+        toast.success(`Added. Their temporary PIN is ${pin}. They choose their own at first sign-in.`, { autoClose: 15000 });
+        await onSaved();
+        onOpenChange(false);
+      } else toast.error(d.createWaiter.errors?.[0]?.message ?? "Could not add this person.");
+    } catch (err) {
+      toast.error(err instanceof GraphQLError ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Add waitstaff</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="w-first">First name</Label>
+              <Input id="w-first" value={first} required onChange={(e) => { setFirst(e.target.value); if (!handleTouched) setHandle(suggestHandle(e.target.value)); }} />
+            </div>
+            <div>
+              <Label htmlFor="w-last">Last name</Label>
+              <Input id="w-last" value={last} required onChange={(e) => setLast(e.target.value)} />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="w-handle">Sign-in name</Label>
+              <Input id="w-handle" value={handle} required autoCapitalize="none" onChange={(e) => { setHandle(e.target.value.toLowerCase()); setHandleTouched(true); }} />
+            </div>
+            <div>
+              <Label htmlFor="w-pin">Temporary PIN</Label>
+              <div className="flex gap-2">
+                <Input id="w-pin" value={pin} inputMode="numeric" maxLength={6} required className="font-mono" onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} />
+                <Button type="button" variant="outline" onClick={() => setPin(generatePin())}>New</Button>
+              </div>
+            </div>
+          </div>
+
+          <fieldset className="space-y-2">
+            <legend className="mb-1 text-sm font-medium">What can they do?</legend>
+            {PERMS.filter((p) => !p.founderOnly || user?.hasFounderAccess).map((p) => (
+              <label key={p.codename} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={perms.includes(p.codename)} onChange={() => setPerms((l) => toggle(l, p.codename))} />
+                {p.label}
+              </label>
+            ))}
+          </fieldset>
+
+          {branches.length > 1 && (
+            <fieldset className="space-y-2">
+              <legend className="mb-1 text-sm font-medium">Which branches?</legend>
+              {branches.map((b) => (
+                <label key={b.id} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={branchIds.includes(b.id)} onChange={() => setBranchIds((l) => toggle(l, b.id))} />
+                  {b.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Adding…" : "Add"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ResetDialog({ waiter, onClose, onSaved }: { waiter: PosWaiter | null; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (waiter) setPin(generatePin());
+  }, [waiter]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!waiter) return;
+    setBusy(true);
+    try {
+      const d = await gqlFetch<{ resetPosPin: Result }>(RESET_POS_PIN_MUTATION, { input: { userId: waiter.userId, newPin: pin } });
+      if (d.resetPosPin.success) {
+        toast.success(`${waiter.firstName}'s temporary PIN is ${pin}. They choose their own at next sign-in.`, { autoClose: 15000 });
+        await onSaved();
+        onClose();
+      } else toast.error(d.resetPosPin.errors?.[0]?.message ?? "Could not reset the PIN.");
+    } catch (err) {
+      toast.error(err instanceof GraphQLError ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={!!waiter} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Reset PIN for {waiter?.firstName}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-4">
+          <p className="text-sm text-muted-foreground">This unlocks them too. Tell them the temporary PIN in person.</p>
+          <div className="flex gap-2">
+            <Input value={pin} inputMode="numeric" maxLength={6} required className="font-mono text-lg" aria-label="Temporary PIN" onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} />
+            <Button type="button" variant="outline" onClick={() => setPin(generatePin())}>New</Button>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Reset PIN"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+-> users ->bulk-action-button.tsx -> "use client";
 
 import { Button } from "@/components/ui/button";
 import type { LucideIcon } from "lucide-react";

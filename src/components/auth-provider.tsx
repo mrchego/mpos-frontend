@@ -9,6 +9,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import { usePathname } from "next/navigation";
 
 type ImageRef = { url: string; name: string } | null;
 
@@ -41,6 +42,8 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const isPos = pathname?.startsWith("/pos") ?? false;
   const [user, setUser] = useState<User | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -74,11 +77,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
-    (async () => {
-      await refetch();
-      setLoading(false);
-    })();
-  }, []);
+    if (isPos) { setLoading(false); return; }   // <-- new
+    (async () => { await refetch(); setLoading(false); })();
+  }, [isPos]);
 
   useEffect(() => {
     const onFocus = () => {
