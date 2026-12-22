@@ -35,6 +35,7 @@ import {
   ChevronsUpDown,
   Tablet,
   UserCheck,
+  Boxes,
 } from "lucide-react";
 import { useCompanyLogo } from "@/lib/use-company-logo";
 
@@ -52,6 +53,12 @@ const links = [
     icon: Package,
     permission: "products.view_product",
   },
+  {
+     href: "/dashboard/inventory",
+     label: "Inventory",
+     icon: Boxes,
+     permission: "inventory.view_rawmaterial",
+   },
   {
     href: "/dashboard/staff",
     label: "Staff",
