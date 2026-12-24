@@ -16,19 +16,20 @@ export default function DashboardLayout({
   return (
     <RequireAuth>
       <ClockProvider>
-      <CompanyProvider>
-        <BrandTheme />
-        <BranchProvider>
-          <SidebarProvider>
-            <AppSidebar />
-            <SidebarInset>
-              <DashboardNavbar/>
-              <main className="flex-1 overflow-auto p-6">{children}</main>
-         
-            </SidebarInset>
-          </SidebarProvider>
-        </BranchProvider>
-      </CompanyProvider>
+        <CompanyProvider>
+          <BrandTheme />
+          <BranchProvider>
+            <SidebarProvider>
+              <AppSidebar />
+              <SidebarInset className="min-w-0">
+                <DashboardNavbar />
+                <main className="flex-1 overflow-auto p-4 sm:p-6">
+                  {children}
+                </main>
+              </SidebarInset>
+            </SidebarProvider>
+          </BranchProvider>
+        </CompanyProvider>
       </ClockProvider>
     </RequireAuth>
   );

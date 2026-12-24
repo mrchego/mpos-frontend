@@ -6862,17 +6862,11 @@ import { toast } from "react-toastify";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toDocument } from "@/lib/apollo/documents";
 import { gqlFetch, GraphQLError } from "@/lib/graphql-client";
 import { QUANTITY_STEP, quantityInputValue } from "@/lib/quantity";
-import { CREATE_RECIPE, RECIPE_OPTIONS_QUERY, UPDATE_RECIPE } from "./query";
+import { RECIPE_OPTIONS_QUERY, CREATE_RECIPE, UPDATE_RECIPE } from "./query";
 import type { Recipe, Result } from "./type";
 
 const OPTIONS = toDocument(RECIPE_OPTIONS_QUERY);
@@ -6901,14 +6895,11 @@ export function RecipeDialog({
   );
 
   const [productId, setProductId] = useState(recipe?.productId ?? "");
-  const [yieldQty, setYieldQty] = useState(
-    recipe ? quantityInputValue(recipe.yieldQuantity) : "1",
-  );
+  const [yieldQty, setYieldQty] = useState(recipe ? quantityInputValue(recipe.yieldQuantity) : "1");
   const [lines, setLines] = useState(
-    recipe?.lines.map((l) => ({
-      rawMaterialId: l.rawMaterialId,
-      quantity: quantityInputValue(l.quantity),
-    })) ?? [{ rawMaterialId: "", quantity: "" }],
+    recipe?.lines.map((l) => ({ rawMaterialId: l.rawMaterialId, quantity: quantityInputValue(l.quantity) })) ?? [
+      { rawMaterialId: "", quantity: "" },
+    ],
   );
   const [saving, setSaving] = useState(false);
 
@@ -6919,22 +6910,17 @@ export function RecipeDialog({
     e.preventDefault();
     setSaving(true);
     try {
-      const response = await gqlFetch<{
-        createRecipe?: Result;
-        updateRecipe?: Result;
-      }>(recipe ? UPDATE_RECIPE : CREATE_RECIPE, {
-        input: { productId, yieldQuantity: yieldQty, lines },
-      });
+      const response = await gqlFetch<{ createRecipe?: Result; updateRecipe?: Result }>(
+        recipe ? UPDATE_RECIPE : CREATE_RECIPE,
+        { input: { productId, yieldQuantity: yieldQty, lines } },
+      );
       const result = (recipe ? response.updateRecipe : response.createRecipe)!;
       if (result.success) {
         toast.success("Recipe saved.");
         onSaved();
-      } else
-        toast.error(result.errors?.[0]?.message ?? "Could not save recipe.");
+      } else toast.error(result.errors?.[0]?.message ?? "Could not save recipe.");
     } catch (err) {
-      toast.error(
-        err instanceof GraphQLError ? err.message : "Something went wrong.",
-      );
+      toast.error(err instanceof GraphQLError ? err.message : "Something went wrong.");
     } finally {
       setSaving(false);
     }
@@ -6944,105 +6930,59 @@ export function RecipeDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>
-            {recipe ? `Edit ${recipe.productName}` : "New recipe"}
-          </DialogTitle>
+          <DialogTitle>{recipe ? `Edit ${recipe.productName}` : "New recipe"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
           {!recipe && (
             <div>
               <Label>Product</Label>
-              <select
-                className={SELECT}
-                value={productId}
-                onChange={(e) => setProductId(e.target.value)}
-                required
-              >
+              <select className={SELECT} value={productId} onChange={(e) => setProductId(e.target.value)} required>
                 <option value="">Select product</option>
                 {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
+                  <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
             </div>
           )}
           <div>
             <Label>Portions one batch makes</Label>
-            <Input
-              type="number"
-              min={QUANTITY_STEP}
-              step={QUANTITY_STEP}
-              value={yieldQty}
-              onChange={(e) => setYieldQty(e.target.value)}
-              required
-            />
+            <Input type="number" min={QUANTITY_STEP} step={QUANTITY_STEP} value={yieldQty}
+              onChange={(e) => setYieldQty(e.target.value)} required />
           </div>
           <div className="space-y-2">
             <Label>Ingredients (per batch)</Label>
             {lines.map((line, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <select
-                  className={SELECT}
-                  value={line.rawMaterialId}
-                  onChange={(e) =>
-                    setLine(i, { rawMaterialId: e.target.value })
-                  }
-                  required
-                >
+              <div key={i} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                <select className={`${SELECT} min-w-0 basis-full sm:basis-auto`} value={line.rawMaterialId}
+                  onChange={(e) => setLine(i, { rawMaterialId: e.target.value })} required>
                   <option value="">Select material</option>
                   {materials.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.unit})
-                    </option>
+                    <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>
                   ))}
                 </select>
-                <Input
-                  className="w-28"
-                  type="number"
-                  min={QUANTITY_STEP}
-                  step={QUANTITY_STEP}
-                  placeholder="Qty"
-                  value={line.quantity}
-                  onChange={(e) => setLine(i, { quantity: e.target.value })}
-                  required
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={lines.length === 1}
-                  onClick={() =>
-                    setLines((all) => all.filter((_, n) => n !== i))
-                  }
-                >
+                <Input className="flex-1 sm:w-28 sm:flex-none" type="number" min={QUANTITY_STEP} step={QUANTITY_STEP} placeholder="Qty"
+                  value={line.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} required />
+                <Button type="button" variant="ghost" disabled={lines.length === 1}
+                  onClick={() => setLines((all) => all.filter((_, n) => n !== i))}>
                   ✕
                 </Button>
               </div>
             ))}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                setLines((all) => [...all, { rawMaterialId: "", quantity: "" }])
-              }
-            >
+            <Button type="button" variant="outline"
+              onClick={() => setLines((all) => [...all, { rawMaterialId: "", quantity: "" }])}>
               Add ingredient
             </Button>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={saving || !data}>
-              {saving ? "Saving…" : "Save"}
-            </Button>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={saving || !data}>{saving ? "Saving…" : "Save"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
   );
 }
-  -> query.ts -> export const RECIPES_QUERY = `
+ -> query.ts ->export const RECIPES_QUERY = `
   query Recipes($search: String, $limit: Int, $offset: Int) {
     recipes(search: $search, limit: $limit, offset: $offset) {
       totalCount
@@ -7079,6 +7019,7 @@ export const DELETE_RECIPE = `
     deleteRecipe(recipeId: $recipeId) { success errors { message field } }
   }
 `;
+
 -> page.tsx -> "use client";
 
 import { useState } from "react";
@@ -7116,20 +7057,13 @@ function Content() {
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [editing, setEditing] = useState<Recipe | "new" | null>(null);
-  const { data, loading, error, refetch } = useQuery<{
-    recipes: { totalCount: number; items: Recipe[] };
-  }>(DOC, {
+  const { data, loading, error, refetch } = useQuery<{ recipes: { totalCount: number; items: Recipe[] } }>(DOC, {
     variables: { search: search || null, limit: PAGE, offset },
     skip: !canView,
     fetchPolicy: "cache-and-network", // stock and cost change with every movement
   });
 
-  if (!canView)
-    return (
-      <div className="p-8 text-sm text-muted-foreground">
-        You don&apos;t have permission to view recipes.
-      </div>
-    );
+  if (!canView) return <div className="p-8 text-sm text-muted-foreground">You don&apos;t have permission to view recipes.</div>;
 
   const items = data?.recipes.items ?? [];
   const total = data?.recipes.totalCount ?? 0;
@@ -7140,145 +7074,77 @@ function Content() {
   const remove = async (r: Recipe) => {
     if (!window.confirm(`Delete the recipe for ${r.productName}?`)) return;
     try {
-      const { deleteRecipe } = await gqlFetch<{ deleteRecipe: Result }>(
-        DELETE_RECIPE,
-        { recipeId: r.id },
-      );
+      const { deleteRecipe } = await gqlFetch<{ deleteRecipe: Result }>(DELETE_RECIPE, { recipeId: r.id });
       if (deleteRecipe.success) reload();
-      else
-        toast.error(
-          deleteRecipe.errors?.[0]?.message ?? "Could not delete recipe.",
-        );
+      else toast.error(deleteRecipe.errors?.[0]?.message ?? "Could not delete recipe.");
     } catch (err) {
-      toast.error(
-        err instanceof GraphQLError ? err.message : "Something went wrong.",
-      );
+      toast.error(err instanceof GraphQLError ? err.message : "Something went wrong.");
     }
   };
 
   return (
     <div>
       <h1 className="text-xl font-semibold">Recipes</h1>
-      <p className="mb-4 text-sm text-muted-foreground">
-        What each product is made of, what it costs and how many you can make.
-      </p>
-      <div className="mb-3 flex justify-between gap-2">
-        <Input
-          className="max-w-xs"
-          placeholder="Search by product…"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setOffset(0);
-          }}
-        />
-        {canAdd && (
-          <Button onClick={() => setEditing("new")}>New recipe</Button>
-        )}
+      <p className="mb-4 text-sm text-muted-foreground">What each product is made of, what it costs and how many you can make.</p>
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:justify-between">
+        <Input className="w-full sm:max-w-xs" placeholder="Search by product…" value={search}
+          onChange={(e) => { setSearch(e.target.value); setOffset(0); }} />
+        {canAdd && <Button onClick={() => setEditing("new")}>New recipe</Button>}
       </div>
       {error && <p className="mb-2 text-sm text-red-600">{error.message}</p>}
-      <div className="overflow-x-auto rounded-md border">
-        <table className="w-full text-sm">
-          <thead className="bg-muted text-left">
-            <tr>
-              {[
-                "Product",
-                "Price",
-                "Cost / portion",
-                "Margin",
-                "Can make",
-                "",
-              ].map((h) => (
-                <th key={h} className="p-3 font-medium">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((r) => {
-              const price = Number(r.price);
-              const margin =
-                price > 0
-                  ? ((price - Number(r.costPerPortion)) / price) * 100
-                  : null;
-              return (
-                <tr key={r.id} className="border-t">
-                  <td className="p-3">
-                    <div className="font-medium">{r.productName}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {r.lines
-                        .map((l) => `${Number(l.quantity)} ${l.unit} ${l.name}`)
-                        .join(", ")}
-                    </div>
-                  </td>
-                  <td className="p-3">{formatMoney(r.price)}</td>
-                  <td className="p-3">{formatMoney(r.costPerPortion)}</td>
-                  <td className="p-3">
-                    {margin === null ? "—" : `${margin.toFixed(1)}%`}
-                  </td>
-                  <td
-                    className={r.portionsAvailable ? "p-3" : "p-3 text-red-600"}
-                  >
-                    {r.portionsAvailable}
-                  </td>
-                  <td className="p-3 text-right whitespace-nowrap">
-                    {canChange && (
-                      <Button variant="ghost" onClick={() => setEditing(r)}>
-                        Edit
-                      </Button>
-                    )}
-                    {canDelete && (
-                      <Button variant="ghost" onClick={() => remove(r)}>
-                        Delete
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-            {!items.length && (
-              <tr>
-                <td
-                  colSpan={6}
-                  className="p-6 text-center text-muted-foreground"
-                >
-                  {loading ? "Loading…" : "No recipes yet."}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+      <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+        {items.map((r) => {
+          const price = Number(r.price);
+          const margin = price > 0 ? ((price - Number(r.costPerPortion)) / price) * 100 : null;
+          return (
+            <div key={r.id} className="flex flex-col gap-3 rounded-md border p-4 text-sm">
+              <div>
+                <div className="font-medium">{r.productName}</div>
+                <div className="break-words text-xs text-muted-foreground">
+                  {r.lines.map((l) => `${Number(l.quantity)} ${l.unit} ${l.name}`).join(", ")}
+                </div>
+              </div>
+              <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[
+                  ["Price", formatMoney(r.price)],
+                  ["Cost / portion", formatMoney(r.costPerPortion)],
+                  ["Margin", margin === null ? "—" : `${margin.toFixed(1)}%`],
+                  ["Can make", r.portionsAvailable],
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                    <dd className={label === "Can make" && !r.portionsAvailable ? "text-red-600" : ""}>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {(canChange || canDelete) && (
+                <div className="mt-auto flex justify-end gap-2">
+                  {canChange && <Button variant="outline" onClick={() => setEditing(r)}>Edit</Button>}
+                  {canDelete && <Button variant="ghost" onClick={() => remove(r)}>Delete</Button>}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
+      {!items.length && (
+        <p className="p-6 text-center text-sm text-muted-foreground">{loading ? "Loading…" : "No recipes yet."}</p>
+      )}
       <div className="mt-3 flex justify-end gap-2">
-        <Button
-          variant="outline"
-          disabled={offset === 0}
-          onClick={() => setOffset(offset - PAGE)}
-        >
-          Previous
-        </Button>
-        <Button
-          variant="outline"
-          disabled={offset + PAGE >= total}
-          onClick={() => setOffset(offset + PAGE)}
-        >
-          Next
-        </Button>
+        <Button variant="outline" disabled={offset === 0} onClick={() => setOffset(offset - PAGE)}>Previous</Button>
+        <Button variant="outline" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>Next</Button>
       </div>
       {editing && (
         <RecipeDialog
           recipe={editing === "new" ? undefined : editing}
           onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            reload();
-          }}
+          onSaved={() => { setEditing(null); reload(); }}
         />
       )}
     </div>
   );
 }
+
   ->  // app/pos/(app)/layout.tsx
 //
 // Everything signed-in lives under here. The (app) folder is a route group: it adds this
@@ -8454,7 +8320,631 @@ export function SummaryCard({ label, value }: { label: string; value: string | n
       </CardContent>
     </Card>
   );
-}-> inventory ->adjust-stock-dialog.tsx -> "use client";
+}-> purchases -> suppliers-tab.tsx ->"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useMutation } from "@apollo/client/react";
+import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
+import { useConfirm } from "@/components/confirm-provider";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { toDocument } from "@/lib/apollo/documents";
+import { useCompanyMoney } from "@/lib/use-company-money";
+import { DELETE_SUPPLIER } from "./query";
+import { DataTable, report, type Result, type Supplier } from "./shared";
+import { SupplierDialog } from "./supplier-dialog";
+
+const PAGE = 10;
+
+export function SuppliersTab({ suppliers, onChanged }: { suppliers: Supplier[]; onChanged: () => void }) {
+  const { hasPermission } = useAuth();
+  const { formatMoney } = useCompanyMoney();
+  const confirm = useConfirm();
+  const [remove] = useMutation<{ deleteSupplier: Result }>(toDocument(DELETE_SUPPLIER));
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const [editing, setEditing] = useState<Supplier | "new" | null>(null);
+  const canManage = hasPermission("purchases.manage_suppliers");
+
+  const found = suppliers.filter((s) =>
+    [s.name, s.phone, s.email, s.taxIdentifier].join(" ").toLowerCase().includes(search.toLowerCase()),
+  );
+  const pages = Math.max(1, Math.ceil(found.length / PAGE));
+  const current = Math.min(page, pages - 1);
+
+  async function destroy(s: Supplier) {
+    if (!(await confirm({ description: `Delete ${s.name}?`, confirmLabel: "Delete", destructive: true }))) return;
+    if (await report(remove({ variables: { supplierId: s.id } }).then((r) => r.data?.deleteSupplier))) onChanged();
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
+        <Input className="sm:max-w-xs" placeholder="Search suppliers..." value={search}
+          onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
+        {canManage && <Button onClick={() => setEditing("new")}><Plus className="size-4" /> Add Supplier</Button>}
+      </div>
+
+      <DataTable
+        head={["Supplier", "Payment Terms", "Mobile", "KRA PIN", "Email", "Balance", "Actions"]}
+        empty="No suppliers found"
+        rows={found.slice(current * PAGE, (current + 1) * PAGE).map((s) => ({
+          key: s.id,
+          cells: [
+            <Link key="n" className="font-medium text-primary hover:underline" href={`/dashboard/purchases/suppliers/${s.id}`}>{s.name}</Link>,
+            s.paymentTerms || "—", s.phone || "—", s.taxIdentifier || "—", s.email || "—", formatMoney(s.balance),
+            <div key="a" className="flex gap-1">
+              <Link className="p-2" aria-label={`View ${s.name}`} href={`/dashboard/purchases/suppliers/${s.id}`}><Eye className="size-4" /></Link>
+              {canManage && (
+                <>
+                  <Button size="icon" variant="ghost" aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)}><Pencil className="size-4" /></Button>
+                  <Button size="icon" variant="ghost" aria-label={`Delete ${s.name}`} onClick={() => destroy(s)}><Trash2 className="size-4" /></Button>
+                </>
+              )}
+            </div>,
+          ],
+        }))}
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span>{found.length} suppliers · page {current + 1} of {pages}</span>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</Button>
+          <Button variant="outline" size="sm" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>Next</Button>
+        </div>
+      </div>
+
+      {editing && (
+        <SupplierDialog supplier={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} onSaved={onChanged} />
+      )}
+    </div>
+  );
+}
+->supplier-dialog.tsx->"use client";
+
+import { useState } from "react";
+import { useMutation } from "@apollo/client/react";
+import { PhoneInput } from "@/components/phone-input";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { toDocument } from "@/lib/apollo/documents";
+import { ADD_SUPPLIER, UPDATE_SUPPLIER } from "./query";
+import { report, type Result, type Supplier } from "./shared";
+
+const fields = [
+  ["name", "Supplier name *"], ["email", "Email"], ["phone", "Phone"], ["location", "Location"],
+  ["taxIdentifier", "Tax identifier (KRA PIN)"], ["paymentTerms", "Payment terms"], ["comments", "Supplier comments"],
+] as const;
+
+/** Mount it only while open, so the form always starts from the right supplier. */
+export function SupplierDialog({ supplier, onClose, onSaved }: { supplier?: Supplier; onClose: () => void; onSaved: () => void }) {
+  const [values, setValues] = useState(
+    () => Object.fromEntries(fields.map(([k]) => [k, supplier?.[k] ?? ""])) as Record<(typeof fields)[number][0], string>,
+  );
+  const [create, creating] = useMutation<{ createSupplier: Result }>(toDocument(ADD_SUPPLIER));
+  const [update, updating] = useMutation<{ updateSupplier: Result }>(toDocument(UPDATE_SUPPLIER));
+
+  async function submit() {
+    const ok = await report(
+      supplier
+        ? update({ variables: { supplierId: supplier.id, input: values } }).then((r) => r.data?.updateSupplier)
+        : create({ variables: { input: values } }).then((r) => r.data?.createSupplier),
+    );
+    if (ok) {
+      onSaved();
+      onClose();
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{supplier ? "Edit supplier" : "Create new supplier"}</DialogTitle>
+        </DialogHeader>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {fields.map(([key, label]) => {
+            const set = (v: string) => setValues((old) => ({ ...old, [key]: v }));
+            const wide = key === "taxIdentifier" || key === "paymentTerms" || key === "comments";
+            return (
+              <div key={key} className={wide ? "space-y-1 sm:col-span-2" : "space-y-1"}>
+                <Label htmlFor={key}>{label}</Label>
+                {key === "phone" ? (
+                  <PhoneInput id={key} value={values.phone} onChange={set} />
+                ) : (
+                  <Input id={key} value={values[key]} onChange={(e) => set(e.target.value)} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button disabled={creating.loading || updating.loading || !values.name.trim()} onClick={submit}>Submit</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+-> shared.tsx -> "use client";
+
+import type { ReactNode } from "react";
+import { toast } from "react-toastify";
+
+export type Result = { success: boolean; errors: { message: string }[] };
+export type Supplier = {
+  id: string; name: string; phone: string; email: string; location: string;
+  taxIdentifier: string; paymentTerms: string; comments: string; balance: string; createdAt: string;
+};
+
+export async function report(request: Promise<Result | undefined>): Promise<boolean> {
+  try {
+    const result = await request;
+    if (result?.success) {
+      toast.success("Saved");
+      return true;
+    }
+    toast.error(result?.errors[0]?.message ?? "Failed");
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : "Failed");
+  }
+  return false;
+}
+
+export function DataTable({ head, rows, empty }: { head: string[]; rows: { key: string; cells: ReactNode[] }[]; empty: string }) {
+  return (
+    <div className="sm:overflow-x-auto sm:rounded-lg sm:border">
+      <table className="block w-full text-sm sm:table">
+        <thead className="hidden bg-muted/50 text-left sm:table-header-group">
+          <tr>{head.map((h) => <th key={h} className="p-3 font-medium">{h}</th>)}</tr>
+        </thead>
+        <tbody className="block space-y-3 sm:table-row-group sm:space-y-0">
+          {rows.map((r) => (
+            <tr key={r.key} className="block rounded-lg border p-1 sm:table-row sm:rounded-none sm:border-0 sm:border-t sm:p-0">
+              {r.cells.map((c, i) => (
+                <td key={i} className="flex items-center justify-between gap-4 px-3 py-2 sm:table-cell sm:p-3">
+                  <span className="shrink-0 text-muted-foreground sm:hidden">{head[i]}</span>
+                  <div className="min-w-0 break-words text-right sm:text-left">{c}</div>
+                </td>
+              ))}
+            </tr>
+          ))}
+          {!rows.length && (
+            <tr className="block rounded-lg border sm:table-row sm:border-0">
+              <td colSpan={head.length} className="block p-10 text-center text-muted-foreground sm:table-cell">{empty}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+-> query.ts -> const RESULT = `success errors { message }`;
+
+export const PURCHASES = `query Purchases {
+  purchases { id number kind seller total paid priceFlag }
+  suppliers { id name phone email location taxIdentifier paymentTerms comments balance createdAt }
+}`;
+export const MATERIALS = `query PurchaseMaterials {
+  rawMaterials(limit: 200, isActive: true) { items { id name unit } }
+}`;
+export const RECORD = `mutation RecordPurchase($input: RecordPurchaseInput!) {
+  recordPurchase(input: $input) { ${RESULT} }
+}`;
+export const ADD_SUPPLIER = `mutation CreateSupplier($input: CreateSupplierInput!) {
+  createSupplier(input: $input) { ${RESULT} }
+}`;
+export const PAY = `mutation PayPurchase($purchaseId: ID!, $amount: Decimal!, $method: String!) {
+  payPurchase(purchaseId: $purchaseId, amount: $amount, method: $method) { ${RESULT} }
+}`;
+export const SUPPLIER = `query Supplier($supplierId: ID!) {
+  supplier(supplierId: $supplierId) {
+    supplier { id name phone email location taxIdentifier paymentTerms comments balance createdAt }
+    invoices { id number lpoNumber total paid createdAt }
+    payments { id number method amount createdAt }
+  }
+}`;
+export const UPDATE_SUPPLIER = `mutation UpdateSupplier($supplierId: ID!, $input: CreateSupplierInput!) {
+  updateSupplier(supplierId: $supplierId, input: $input) { ${RESULT} }
+}`;
+export const DELETE_SUPPLIER = `mutation DeleteSupplier($supplierId: ID!) {
+  deleteSupplier(supplierId: $supplierId) { ${RESULT} }
+}`;
+export const PAY_SUPPLIER = `mutation PaySupplier($supplierId: ID!, $payments: [InvoicePaymentInput!]!, $method: String!) {
+  paySupplier(supplierId: $supplierId, payments: $payments, method: $method) { ${RESULT} }
+}`;
+->  purchase-form.tsx -> "use client";
+
+import { useState } from "react";
+import { useMutation, useQuery } from "@apollo/client/react";
+import { toast } from "react-toastify";
+import { useAuth } from "@/components/auth-provider";
+import { Button } from "@/components/ui/button";
+import { toDocument } from "@/lib/apollo/documents";
+import { MATERIALS, RECORD } from "./query";
+import type { Result } from "./shared";
+
+const field = "w-full min-w-0 rounded-md border bg-background p-2 text-sm";
+const blank = { rawMaterialId: "", quantity: "", total: "" };
+
+export function PurchaseForm({ suppliers, onSaved }: { suppliers: { id: string; name: string }[]; onSaved: () => void }) {
+  const { hasPermission } = useAuth();
+  const { data } = useQuery<{ rawMaterials: { items: { id: string; name: string; unit: string }[] } }>(toDocument(MATERIALS));
+  const [record, { loading }] = useMutation<{ recordPurchase: Result }>(toDocument(RECORD));
+  const [kind, setKind] = useState(hasPermission("purchases.add_quick_purchase") ? "quick" : "lpo");
+  const [supplierId, setSupplierId] = useState("");
+  const [sellerName, setSellerName] = useState("");
+  const [lpoNumber, setLpoNumber] = useState("");
+  const [paid, setPaid] = useState("");
+  const [method, setMethod] = useState("cash");
+  const [lines, setLines] = useState([blank]);
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+
+  const total = lines.reduce((sum, l) => sum + Number(l.total || 0), 0).toFixed(2);
+  const change = (i: number, patch: Partial<typeof blank>) =>
+    setLines(lines.map((l, n) => (n === i ? { ...l, ...patch } : l)));
+
+  async function save() {
+    try {
+      const response: { data?: { recordPurchase: Result } | null } = await record({
+        variables: {
+          input: {
+            requestId, kind, lines, method, sellerName, lpoNumber,
+            supplierId: supplierId || null,
+            paid: kind === "quick" ? total : paid || "0",
+          },
+        },
+      });
+      const result: Result | undefined = response.data?.recordPurchase;
+      if (!result?.success) return void toast.error(result?.errors[0]?.message ?? "Failed");
+      toast.success("Stock received");
+      setLines([blank]);
+      setPaid("");
+      setRequestId(crypto.randomUUID());
+      onSaved();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed"); // same requestId: retry is safe
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-lg border p-4">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <select className={field} value={kind} onChange={(e) => setKind(e.target.value)}>
+          {hasPermission("purchases.add_quick_purchase") && <option value="quick">Quick market buy</option>}
+          {hasPermission("purchases.add_purchase") && <option value="lpo">LPO purchase</option>}
+        </select>
+        <select className={field} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+          <option value="">No supplier</option>
+          {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+        {kind === "quick" ? (
+          <input className={field} placeholder="Seller, e.g. Mama Soko" value={sellerName} onChange={(e) => setSellerName(e.target.value)} />
+        ) : (
+          <>
+            <input className={field} placeholder="LPO number" value={lpoNumber} onChange={(e) => setLpoNumber(e.target.value)} />
+            <input className={field} type="number" min="0" placeholder="Paid now" value={paid} onChange={(e) => setPaid(e.target.value)} />
+          </>
+        )}
+        <select className={field} value={method} onChange={(e) => setMethod(e.target.value)}>
+          <option value="cash">Cash</option><option value="mpesa">M-Pesa</option>
+          <option value="card">Card</option><option value="bank">Bank</option>
+        </select>
+      </div>
+
+      {lines.map((line, i) => (
+        <div key={i} className="grid gap-2 rounded-md border p-2 sm:grid-cols-[2fr_1fr_1fr_auto] sm:border-0 sm:p-0">
+          <select className={field} value={line.rawMaterialId} onChange={(e) => change(i, { rawMaterialId: e.target.value })}>
+            <option value="">Choose item</option>
+            {data?.rawMaterials.items.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}
+          </select>
+          <input className={field} type="number" min="0" placeholder="Quantity" value={line.quantity} onChange={(e) => change(i, { quantity: e.target.value })} />
+          <input className={field} type="number" min="0" placeholder="Total paid for it" value={line.total} onChange={(e) => change(i, { total: e.target.value })} />
+          {lines.length > 1 && <Button variant="ghost" onClick={() => setLines(lines.filter((_, n) => n !== i))}>Remove</Button>}
+        </div>
+      ))}
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <Button variant="outline" onClick={() => setLines([...lines, blank])}>Add item</Button>
+        <span className="text-sm font-medium">Total: {total}</span>
+        <Button disabled={loading || lines.some((l) => !l.rawMaterialId || !l.quantity || !l.total)} onClick={save}>
+          Save purchase
+        </Button>
+      </div>
+    </div>
+  );
+}
+-> page.tsx ->"use client";
+
+import { useMutation, useQuery } from "@apollo/client/react";
+import { useAuth } from "@/components/auth-provider";
+import { RequireAuth } from "@/components/require-auth";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toDocument } from "@/lib/apollo/documents";
+import { useCompanyMoney } from "@/lib/use-company-money";
+import { PurchaseForm } from "./purchase-form";
+import { PAY, PURCHASES } from "./query";
+import { DataTable, report, type Result, type Supplier } from "./shared";
+import { SuppliersTab } from "./suppliers-tab";
+
+type Data = {
+  purchases: { id: string; number: number; kind: string; seller: string; total: string; paid: string; priceFlag: boolean }[];
+  suppliers: Supplier[];
+};
+
+export default function PurchasesPage() {
+  return (
+    <RequireAuth>
+      <Content />
+    </RequireAuth>
+  );
+}
+
+function Content() {
+  const { hasPermission } = useAuth();
+  const { formatMoney } = useCompanyMoney();
+  const canView = hasPermission("purchases.view_purchase");
+  const { data, error, refetch } = useQuery<Data>(toDocument(PURCHASES), { skip: !canView });
+  const [pay, { loading: paying }] = useMutation<{ payPurchase: Result }>(toDocument(PAY));
+  const canRecord = hasPermission("purchases.add_purchase") || hasPermission("purchases.add_quick_purchase");
+  const reload = () => void (canView && refetch());
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold">Purchases</h1>
+      {error && <p className="text-sm text-destructive">{error.message}</p>}
+      <Tabs defaultValue={canView ? "purchases" : "new"}>
+        <div className="max-w-full overflow-x-auto print:hidden">
+          <TabsList>
+          {canView && <TabsTrigger value="purchases">Purchases</TabsTrigger>}
+          {canRecord && <TabsTrigger value="new">New purchase</TabsTrigger>}
+          {canView && <TabsTrigger value="suppliers">Suppliers</TabsTrigger>}
+        </TabsList>
+        </div>
+        <TabsContent value="purchases" className="pt-4">
+          <DataTable
+            head={["#", "Seller", "Type", "Total", "Balance", ""]}
+            empty="No purchases yet"
+            rows={(data?.purchases ?? []).map((p) => {
+              const due = (Number(p.total) - Number(p.paid)).toFixed(2);
+              return {
+                key: p.id,
+                cells: [
+                  p.number, p.seller || "Market",
+                  `${p.kind === "lpo" ? "LPO" : "Quick"}${p.priceFlag ? " ⚠ high price" : ""}`,
+                  formatMoney(p.total), formatMoney(due),
+                  Number(due) > 0 && hasPermission("purchases.pay_supplier") && (
+                    <Button size="sm" variant="outline" disabled={paying}
+                      onClick={async () => {
+                        if (await report(pay({ variables: { purchaseId: p.id, amount: due, method: "cash" } }).then((r) => r.data?.payPurchase))) reload();
+                      }}>
+                      Pay balance in cash
+                    </Button>
+                  ),
+                ],
+              };
+            })}
+          />
+        </TabsContent>
+        <TabsContent value="new" className="pt-4">
+          {canRecord && <PurchaseForm suppliers={data?.suppliers ?? []} onSaved={reload} />}
+        </TabsContent>
+        <TabsContent value="suppliers" className="pt-4">
+          <SuppliersTab suppliers={data?.suppliers ?? []} onChanged={reload} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+-> suppliers -> [supplierId] -> page.tsx -> "use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useQuery } from "@apollo/client/react";
+import { ArrowLeft } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
+import { RequireAuth } from "@/components/require-auth";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toDocument } from "@/lib/apollo/documents";
+import { useCompanyMoney } from "@/lib/use-company-money";
+import { useCompanyTime } from "@/lib/use-company-time";
+import { SUPPLIER } from "../../query";
+import { DataTable, type Supplier } from "../../shared";
+import { SupplierDialog } from "../../supplier-dialog";
+import { PayDialog } from "./pay-dialog";
+
+type Detail = {
+  supplier: Supplier;
+  invoices: { id: string; number: number; lpoNumber: string; total: string; paid: string; createdAt: string }[];
+  payments: { id: string; number: number; method: string; amount: string; createdAt: string }[];
+};
+
+export default function SupplierPage() {
+  return (
+    <RequireAuth>
+      <Content />
+    </RequireAuth>
+  );
+}
+
+function Content() {
+  const { supplierId } = useParams<{ supplierId: string }>();
+  const { hasPermission } = useAuth();
+  const { formatMoney } = useCompanyMoney();
+  const { formatDate, timeZone } = useCompanyTime();
+  const canView = hasPermission("purchases.view_purchase");
+  const { data, loading, error, refetch } = useQuery<{ supplier: Detail | null }>(toDocument(SUPPLIER), {
+    variables: { supplierId }, skip: !canView,
+  });
+  const [dialog, setDialog] = useState<"edit" | "pay" | null>(null);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+
+  if (!canView) return <p className="p-8 text-sm">You don&apos;t have permission to view suppliers.</p>;
+  if (loading) return <p className="p-8 text-sm">Loading…</p>;
+  const detail = data?.supplier;
+  if (!detail) return <p className="p-8 text-sm">{error?.message ?? "Supplier not found."}</p>;
+  const { supplier: s, invoices, payments } = detail;
+
+  // Statement: invoices add to what we owe, payments reduce it. Days are in the company's timezone.
+  const dayKey = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+  const entries = [
+    ...invoices.map((i) => ({ key: i.id, at: i.createdAt, text: `Purchase #${i.number}`, debit: Number(i.total), credit: 0 })),
+    ...payments.map((p) => ({ key: p.id, at: p.createdAt, text: `Payment (${p.method}) for #${p.number}`, debit: 0, credit: Number(p.amount) })),
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || b.debit - a.debit);
+  let running = 0;
+  const statement = entries
+    .map((e) => ({ ...e, day: dayKey.format(new Date(e.at)), balance: (running += e.debit - e.credit) }))
+    .filter((e) => (!from || e.day >= from) && (!to || e.day <= to));
+
+  const info = [
+    ["Email", s.email], ["Mobile phone", s.phone], ["Tax identifier", s.taxIdentifier], ["Location", s.location],
+    ["Payment terms", s.paymentTerms], ["Comments", s.comments],
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Link href="/dashboard/purchases" aria-label="Back"><ArrowLeft className="size-5" /></Link>
+          <h1 className="text-xl font-semibold">{s.name}</h1>
+        </div>
+        <div className="flex w-full gap-2 *:flex-1 sm:w-auto sm:*:flex-none print:hidden">
+          {hasPermission("purchases.manage_suppliers") && <Button variant="outline" onClick={() => setDialog("edit")}>Edit</Button>}
+          {hasPermission("purchases.pay_supplier") && <Button onClick={() => setDialog("pay")}>Pay Multiple</Button>}
+        </div>
+      </div>
+
+      <Tabs defaultValue="general">
+        <div className="max-w-full overflow-x-auto print:hidden">
+          <TabsList className="print:hidden">
+          <TabsTrigger value="general">General</TabsTrigger>
+          <TabsTrigger value="statement">Balance Statement</TabsTrigger>
+          <TabsTrigger value="orders">Purchase Orders</TabsTrigger>
+          <TabsTrigger value="payments">Payments History</TabsTrigger>
+        </TabsList>
+        </div>
+
+        <TabsContent value="general" className="grid gap-4 pt-4 md:grid-cols-3">
+          <div className="space-y-4 rounded-lg border p-4">
+            <div>
+              <p className="text-xs text-muted-foreground">Member since</p>
+              <p className="font-medium">{formatDate(s.createdAt)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Balance we owe</p>
+              <p className="text-2xl font-semibold">{formatMoney(s.balance)}</p>
+            </div>
+          </div>
+          <dl className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2 md:col-span-2">
+            {info.map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs uppercase text-muted-foreground">{label}</dt>
+                <dd className="break-words">{value || "—"}</dd>
+              </div>
+            ))}
+          </dl>
+        </TabsContent>
+
+        <TabsContent value="statement" className="space-y-3 pt-4">
+          <div className="grid grid-cols-2 gap-2 sm:flex print:hidden">
+            <Input className="w-full min-w-0 sm:w-44" type="date" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <Input className="w-full min-w-0 sm:w-44" type="date" aria-label="To" value={to} onChange={(e) => setTo(e.target.value)} />
+          </div>
+          <DataTable head={["Date", "Description", "Debit", "Credit", "Balance"]} empty="Nothing in this period"
+            rows={statement.map((e) => ({
+              key: e.key,
+              cells: [formatDate(e.at), e.text, e.debit ? formatMoney(e.debit.toFixed(2)) : "", e.credit ? formatMoney(e.credit.toFixed(2)) : "", formatMoney(e.balance.toFixed(2))],
+            }))} />
+        </TabsContent>
+
+        <TabsContent value="orders" className="pt-4">
+          <DataTable head={["PO", "LPO number", "Date", "Total", "Balance"]} empty="No purchase orders"
+            rows={invoices.map((i) => ({
+              key: i.id,
+              cells: [i.number, i.lpoNumber || "—", formatDate(i.createdAt), formatMoney(i.total), formatMoney((Number(i.total) - Number(i.paid)).toFixed(2))],
+            }))} />
+        </TabsContent>
+
+        <TabsContent value="payments" className="pt-4">
+          <DataTable head={["Date", "PO", "Method", "Amount"]} empty="No payments yet"
+            rows={payments.map((p) => ({ key: p.id, cells: [formatDate(p.createdAt), p.number, p.method, formatMoney(p.amount)] }))} />
+        </TabsContent>
+      </Tabs>
+
+      {dialog === "edit" && <SupplierDialog supplier={s} onClose={() => setDialog(null)} onSaved={() => void refetch()} />}
+      {dialog === "pay" && <PayDialog supplierId={s.id} invoices={invoices} onClose={() => setDialog(null)} onPaid={() => void refetch()} />}
+    </div>
+  );
+}
+-> pay-dialog.tsx -> "use client";
+
+import { useState } from "react";
+import { useMutation } from "@apollo/client/react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { toDocument } from "@/lib/apollo/documents";
+import { useCompanyMoney } from "@/lib/use-company-money";
+import { PAY_SUPPLIER } from "../../query";
+import { report, type Result } from "../../shared";
+
+type Invoice = { id: string; number: number; total: string; paid: string };
+
+export function PayDialog({ supplierId, invoices, onClose, onPaid }: { supplierId: string; invoices: Invoice[]; onClose: () => void; onPaid: () => void }) {
+  const { formatMoney } = useCompanyMoney();
+  const [pay, { loading }] = useMutation<{ paySupplier: Result }>(toDocument(PAY_SUPPLIER));
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [method, setMethod] = useState("cash");
+  const owing = invoices.filter((i) => Number(i.total) > Number(i.paid));
+  const payments = Object.entries(amounts).filter(([, a]) => Number(a) > 0).map(([purchaseId, amount]) => ({ purchaseId, amount }));
+  const sum = payments.reduce((n, p) => n + Number(p.amount), 0).toFixed(2);
+
+  async function submit() {
+    if (await report(pay({ variables: { supplierId, payments, method } }).then((r) => r.data?.paySupplier))) {
+      onPaid();
+      onClose();
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader><DialogTitle>Pay Multiple Invoices</DialogTitle></DialogHeader>
+        <select className="rounded-md border bg-background p-2 text-sm" value={method} onChange={(e) => setMethod(e.target.value)}>
+          <option value="cash">Cash</option><option value="mpesa">M-Pesa</option>
+          <option value="card">Card</option><option value="bank">Bank</option>
+        </select>
+        {!owing.length && <p className="text-sm text-muted-foreground">This supplier has no invoices with a balance.</p>}
+        {owing.map((i) => {
+          const due = (Number(i.total) - Number(i.paid)).toFixed(2);
+          return (
+            <div key={i.id} className="flex flex-wrap items-center gap-3 text-sm">
+              <input type="checkbox" checked={!!amounts[i.id]} aria-label={`Pay invoice ${i.number}`}
+                onChange={(e) => setAmounts({ ...amounts, [i.id]: e.target.checked ? due : "" })} />
+              <span className="flex-1">PO #{i.number} · balance {formatMoney(due)}</span>
+              <Input className="w-full sm:w-32" type="number" min="0" value={amounts[i.id] ?? ""}
+                onChange={(e) => setAmounts({ ...amounts, [i.id]: e.target.value })} />
+            </div>
+          );
+        })}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium">Total: {formatMoney(sum)}</span>
+          <Button disabled={loading || !payments.length} onClick={submit}>Submit</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+ -> inventory ->adjust-stock-dialog.tsx -> "use client";
 
 import { useEffect, useState } from "react";
 import { toast } from "react-toastify";

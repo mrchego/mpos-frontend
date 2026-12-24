@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/data-table-pagination";
 import { LoadingOverlay } from "@/components/loading";
+import { useIsMobile } from "@/hooks/use-mobile";
 import type { ReactNode } from "react";
 
 const features = tableFeatures({
@@ -56,6 +57,7 @@ export function InventoryTable<T extends Row_>({
   emptyText,
   toolbar,
 }: Props<T>) {
+  const isMobile = useIsMobile();
   const pageCount = Math.max(1, Math.ceil(totalCount / pagination.pageSize));
 
   const table = useTable({
@@ -82,6 +84,34 @@ export function InventoryTable<T extends Row_>({
 
       <div className="relative overflow-x-auto" aria-busy={isLoading}>
         {isLoading && <LoadingOverlay />}
+        {isMobile ? (
+          // Phones: one card per row, "label: value", so nothing scrolls sideways.
+          <div className="divide-y border-t">
+            {table.getRowModel().rows.map((row) => (
+              <dl key={row.id} className="space-y-2 p-4 text-sm">
+                {row.getVisibleCells().map((cell) => {
+                  const label = cell.column.columnDef.header;
+                  // Text headers become labels; function headers (Actions) get the full row.
+                  return typeof label === "string" ? (
+                    <div key={cell.id} className="flex items-start justify-between gap-4">
+                      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+                      <dd className="min-w-0 break-words text-right">
+                        <table.FlexRender cell={cell} />
+                      </dd>
+                    </div>
+                  ) : (
+                    <div key={cell.id} className="flex justify-end">
+                      <table.FlexRender cell={cell} />
+                    </div>
+                  );
+                })}
+              </dl>
+            ))}
+            {!table.getRowModel().rows.length && (
+              <p className="p-6 text-center text-sm">{isLoading ? null : emptyText}</p>
+            )}
+          </div>
+        ) : (
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((hg) => (
@@ -114,6 +144,7 @@ export function InventoryTable<T extends Row_>({
             )}
           </TableBody>
         </Table>
+        )}
       </div>
 
       <DataTablePagination table={table} />

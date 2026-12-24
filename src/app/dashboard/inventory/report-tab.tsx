@@ -83,7 +83,7 @@ export function ReportTab() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Ingredient</TableHead>
+              <TableHead className="sticky left-0 z-10 bg-background">Ingredient</TableHead>
               <TableHead className="hidden md:table-cell">Category</TableHead>
               <TableHead className="text-right">Opening</TableHead>
               <TableHead className="text-right">Purchases</TableHead>
@@ -100,7 +100,7 @@ export function ReportTab() {
                 const u = r.rawMaterial.unit;
                 return (
                   <TableRow key={r.rawMaterial.id}>
-                    <TableCell>
+                    <TableCell className="sticky left-0 z-10 bg-background">
                       <div className="font-medium">{r.rawMaterial.name}</div>
                       <div className="text-xs text-muted-foreground">{r.rawMaterial.code}</div>
                     </TableCell>
