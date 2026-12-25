@@ -76,7 +76,80 @@ export function quantityInputValue(value: QuantityInput): string {
   const n = toNumber(value);
   return n === null ? "" : String(n);
 }
- -> pos->config.ts ->// lib/pos/config.ts
+ -> pos->sales.ts -> // lib/pos/sales.ts
+// Documents and types for orders, payments, kitchen and shifts (the Django `sales` app).
+
+const ORDER_FIELDS = `
+  id number kind label status total paid waiter mine createdAt
+  lines { id name quantity unitPrice total status note }
+`;
+const SHIFT_FIELDS = `
+  id number openedBy openedAt closedBy closedAt note
+  amounts { method opening expected counted }
+`;
+const PAYLOAD = `success errors { message code field } order { ${ORDER_FIELDS} }`;
+
+export const MENU_QUERY = `query PosMenu { posMenu { currency decimals items { id name price portionsLeft } } }`;
+export const ORDERS_QUERY = `query PosOrders($status: String!) { posOrders(status: $status) { ${ORDER_FIELDS} } }`;
+export const KITCHEN_QUERY = `query PosKitchen { posKitchenOrders { ${ORDER_FIELDS} } }`;
+export const SHIFT_QUERY = `query PosShift { posShift { ${SHIFT_FIELDS} } }`;
+export const SALES_ORDERS_QUERY = `query SalesOrders($offset: Int!) { salesOrders(offset: $offset) { ${ORDER_FIELDS} } }`;
+export const SALES_SHIFTS_QUERY = `query SalesShifts { salesShifts { ${SHIFT_FIELDS} } }`;
+
+export const CREATE_ORDER = `mutation PosCreateOrder($input: CreateOrderInput!) { posCreateOrder(input: $input) { ${PAYLOAD} } }`;
+export const ADD_LINES = `mutation PosAddLines($input: AddOrderLinesInput!) { posAddOrderLines(input: $input) { ${PAYLOAD} } }`;
+export const CANCEL_LINE = `mutation PosCancelLine($input: CancelOrderLineInput!) { posCancelOrderLine(input: $input) { ${PAYLOAD} } }`;
+export const TAKE_PAYMENT = `mutation PosPay($input: TakePaymentInput!) { posTakePayment(input: $input) { ${PAYLOAD} } }`;
+export const ADVANCE_ORDER = `mutation PosAdvance($orderId: ID!, $fromStatus: String!) { posAdvanceOrder(orderId: $orderId, fromStatus: $fromStatus) { ${PAYLOAD} } }`;
+export const OPEN_SHIFT = `mutation PosOpenShift($amounts: [MethodAmountInput!]!) { posOpenShift(amounts: $amounts) { ${PAYLOAD} } }`;
+export const CLOSE_SHIFT = `mutation PosCloseShift($shiftId: ID!, $counted: [MethodAmountInput!]!, $note: String!) { posCloseShift(shiftId: $shiftId, counted: $counted, note: $note) { ${PAYLOAD} } }`;
+
+export const METHODS = [
+  { value: "cash", label: "Cash" },
+  { value: "mpesa", label: "M-Pesa" },
+  { value: "card", label: "Card" },
+  { value: "cheque", label: "Cheque" },
+] as const;
+export type Method = (typeof METHODS)[number]["value"];
+
+export type MenuItem = { id: string; name: string; price: string; portionsLeft: number | null };
+export type Menu = { currency: string; decimals: number; items: MenuItem[] };
+export type LineStatus = "new" | "preparing" | "ready" | "served" | "cancelled";
+export type OrderLine = {
+  id: string; name: string; quantity: number; unitPrice: string; total: string; status: LineStatus; note: string;
+};
+export type Order = {
+  id: string; number: number; kind: string; label: string; status: "open" | "paid" | "cancelled";
+  total: string; paid: string; waiter: string; mine: boolean; createdAt: string; lines: OrderLine[];
+};
+export type Shift = {
+  id: string; number: number; openedBy: string; openedAt: string; closedBy: string | null; closedAt: string | null;
+  note: string; amounts: { method: Method; opening: string; expected: string | null; counted: string | null }[];
+};
+export type SalesPayload = {
+  success: boolean;
+  errors?: { message: string; code?: string; field?: string }[] | null;
+  order?: Order | null;
+};
+
+export const KINDS = [
+  { value: "dine_in", label: "Dine in" },
+  { value: "take_away", label: "Take away" },
+  { value: "delivery", label: "Delivery" },
+] as const;
+
+export const orderTitle = (o: Order) => `#${o.number}${o.label ? ` ${o.label}` : ""}`;
+
+/** Retry key. randomUUID only exists on https/localhost, so build one for plain-http LAN tills. */
+export function requestId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+ ->config.ts ->// lib/pos/config.ts
 /** A signed-in POS screen locks itself after this long without a touch or key press. */
 export const POS_IDLE_LOGOUT_MINUTES = 10;
 export const PIN_MIN_LENGTH = 5; // mirror lrb/pos/constants.py (the server is the source of truth)
@@ -2753,7 +2826,109 @@ export function useIsMobile() {
 COMPONENTS
 
 --------------------------------------------------------------------------------------------
-->pos ->acting-approval-provider.tsx ->// components/pos/acting-approval-provider.tsx
+->pos ->payment-dialog.tsx ->"use client";
+
+import { useRef, useState } from "react";
+import { toast } from "react-toastify";
+
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import type { MoneyInput } from "@/lib/money";
+import { METHODS, TAKE_PAYMENT, orderTitle, requestId, type Method, type Order } from "@/lib/pos/sales";
+import { useSalesAction } from "./use-sales";
+
+type Props = {
+  order: Order;
+  decimals: number;
+  money: (v: MoneyInput) => string;
+  onClose: () => void;
+  onPaid: () => void;
+};
+
+export function PaymentDialog({ order, decimals, money, onClose, onPaid }: Props) {
+  // Work in whole minor units so 0.1 + 0.2 problems never reach the screen or the server.
+  const scale = 10 ** decimals;
+  const balance = Math.round(Number(order.total) * scale) - Math.round(Number(order.paid) * scale);
+  const [method, setMethod] = useState<Method>("cash");
+  const [amount, setAmount] = useState((balance / scale).toFixed(decimals));
+  const [reference, setReference] = useState("");
+  const retry = useRef<string | null>(null);
+  const { run, busy } = useSalesAction();
+
+  const given = Math.round(Number(amount) * scale);
+  const change = method === "cash" ? Math.max(given - balance, 0) : 0;
+  const applied = method === "cash" ? Math.min(given, balance) : given;
+  const valid = applied > 0 && applied <= balance && (method !== "mpesa" || reference.trim().length >= 8);
+  const edit = <T,>(set: (v: T) => void) => (v: T) => {
+    retry.current = null; // a changed payment is a new request
+    set(v);
+  };
+
+  const pay = async () => {
+    retry.current ??= requestId();
+    const done = await run(
+      TAKE_PAYMENT,
+      "posTakePayment",
+      {
+        input: {
+          orderId: order.id, requestId: retry.current, method,
+          amount: (applied / scale).toFixed(decimals), reference,
+        },
+      },
+      { signed: true },
+    );
+    if (!done) return;
+    toast.success(change ? `Paid. Give ${money(change / scale)} change.` : "Payment recorded.");
+    onPaid();
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {orderTitle(order)}: {money(balance / scale)} due
+          </DialogTitle>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {METHODS.map((m) => (
+            <Button
+              key={m.value}
+              variant={method === m.value ? "default" : "outline"}
+              aria-pressed={method === m.value}
+              className="h-12"
+              onClick={() => edit(setMethod)(m.value)}
+            >
+              {m.label}
+            </Button>
+          ))}
+        </div>
+        <label className="space-y-1 text-sm font-medium">
+          {method === "cash" ? "Cash received" : "Amount"}
+          <Input
+            type="number" inputMode="decimal" min="0" className="h-12 text-lg"
+            value={amount} onChange={(e) => edit(setAmount)(e.target.value)}
+          />
+        </label>
+        {method !== "cash" && (
+          <label className="space-y-1 text-sm font-medium">
+            {method === "mpesa" ? "M-Pesa transaction code" : "Reference (optional)"}
+            <Input
+              className="h-12 uppercase" value={reference} maxLength={40}
+              onChange={(e) => edit(setReference)(e.target.value)}
+            />
+          </label>
+        )}
+        {change > 0 && <p className="text-lg font-semibold">Change: {money(change / scale)}</p>}
+        <Button size="lg" className="h-14 text-base" disabled={!valid || busy} onClick={pay}>
+          {busy ? "Saving…" : `Record ${money(Math.max(applied, 0) / scale)}`}
+        </Button>
+      </DialogContent>
+    </Dialog>
+  );
+}
+ ->acting-approval-provider.tsx ->// components/pos/acting-approval-provider.tsx
 "use client";
 
 /**
@@ -3184,10 +3359,10 @@ import { useIdleLogout } from "./use-idle-logout";
  */
 const NAV = [
   { href: "/pos/sell", label: "Sell", permission: POS_PERMISSIONS.sell, ready: true },
-  { href: "/pos/tabs", label: "Tabs", permission: POS_PERMISSIONS.sell, ready: false },
-  { href: "/pos/orders", label: "My orders", permission: POS_PERMISSIONS.sell, ready: false },
-  { href: "/pos/kitchen", label: "Kitchen", permission: POS_PERMISSIONS.viewKitchen, ready: false },
-  { href: "/pos/shift", label: "Shift", permission: POS_PERMISSIONS.manageShift, ready: false },
+  { href: "/pos/tabs", label: "Tabs", permission: POS_PERMISSIONS.sell, ready: true },
+  { href: "/pos/orders", label: "My orders", permission: POS_PERMISSIONS.sell, ready: true },
+  { href: "/pos/kitchen", label: "Kitchen", permission: POS_PERMISSIONS.viewKitchen, ready: true },
+  { href: "/pos/shift", label: "Shift", permission: POS_PERMISSIONS.manageShift, ready: true },
 ] as const;
 
 export function PosShell({ children }: { children: ReactNode }) {
@@ -3745,7 +3920,7 @@ import {
   Shield,
   LogOut,
   ChevronsUpDown,
-  Tablet, UserCheck,Boxes,ChefHat,
+  Tablet, UserCheck,Boxes,ChefHat,Receipt,
 } from "lucide-react";
 import { useCompanyLogo } from "@/lib/use-company-logo";
 
@@ -3775,6 +3950,7 @@ const links = [
     icon: Package,
     permission: "products.view_product",
   },
+  { href: "/dashboard/sales", label: "Sales", icon: Receipt, permission: "sales.view_sales" },
   {
     href: "/dashboard/staff",
     label: "Staff",
@@ -6792,56 +6968,442 @@ export default function RegisterPage() {
 
 
 
-->pos -> (app) -> sell -> page.tsx ->// app/pos/(app)/sell/page.tsx
-//
-// Placeholder home until orders exist (next build step). It is useful today: on a shared
-// terminal the button runs the real PIN-approval flow end to end, so you can test the exact
-// call every order and payment action will make.
+->pos -> (app) ->kitchen -> page.tsx -> // app/pos/(app)/kitchen/page.tsx
 "use client";
 
-import { useState } from "react";
-
-import { useActingApproval } from "@/components/pos/acting-approval-provider";
-import { usePosAuth } from "@/components/pos/pos-auth-provider";
+import { useLive, useSalesAction } from "@/components/pos/use-sales";
 import { Button } from "@/components/ui/button";
+import { ADVANCE_ORDER, KITCHEN_QUERY, orderTitle, type Order } from "@/lib/pos/sales";
 
-export default function SellPage() {
-  const { session, can } = usePosAuth();
-  const { requestApproval } = useActingApproval();
-  const [who, setWho] = useState<string | null>(null);
-  if (!session) return null;
+const COLUMNS = [
+  { status: "new", title: "To cook", action: "Start cooking" },
+  { status: "preparing", title: "Cooking", action: "Ready" },
+  { status: "ready", title: "Waiting for pickup", action: null },
+] as const;
+
+export default function KitchenPage() {
+  const { data, error, refresh } = useLive<{ posKitchenOrders: Order[] }>(KITCHEN_QUERY, undefined, 8_000);
+  const { run, busy } = useSalesAction();
+  const orders = data?.posKitchenOrders ?? [];
 
   return (
-    <div className="mx-auto max-w-xl space-y-6 py-6">
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight">Ready to sell</h1>
-        <p className="mt-1 text-muted-foreground">
-          {session.displayName} at {session.branchName}. Tabs, orders and the kitchen screen arrive in the next step.
-        </p>
+    <div className="space-y-3">
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <div className="grid gap-4 md:grid-cols-3">
+        {COLUMNS.map((c) => {
+          const tickets = orders
+            .map((o) => ({ order: o, lines: o.lines.filter((l) => l.status === c.status) }))
+            .filter((t) => t.lines.length);
+          return (
+            <section key={c.status} className="space-y-3">
+              <h2 className="text-lg font-semibold">{c.title} ({tickets.length})</h2>
+              {tickets.map(({ order, lines }) => (
+                <article key={order.id} className="space-y-3 rounded-xl border p-4">
+                  <header className="flex justify-between gap-2">
+                    <h3 className="text-xl font-semibold">{orderTitle(order)}</h3>
+                    <time className="text-sm text-muted-foreground">
+                      {new Date(order.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </time>
+                  </header>
+                  <p className="text-sm text-muted-foreground">{order.kind.replace("_", " ")}, {order.waiter}</p>
+                  <ul className="space-y-1 text-lg">
+                    {lines.map((l) => (
+                      <li key={l.id}>
+                        {l.quantity} × {l.name}
+                        {l.note && <span className="block text-sm text-muted-foreground">{l.note}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  {c.action && (
+                    <Button className="h-12 w-full" disabled={busy} onClick={async () => { await run(ADVANCE_ORDER, "posAdvanceOrder", { orderId: order.id, fromStatus: c.status }); void refresh(); }}>
+                      {c.action}
+                    </Button>
+                  )}
+                </article>
+              ))}
+            </section>
+          );
+        })}
       </div>
-
-      {session.mode === "station" && can("pos.act_for_waiters") ? (
-        <div className="space-y-3 rounded-2xl border p-4">
-          <p className="text-sm text-muted-foreground">
-            This is a shared terminal: every order is recorded under the PIN of the waiter who placed it. Try it:
-          </p>
-          <Button size="lg" className="h-14 w-full text-base" onClick={async () => setWho((await requestApproval({ fresh: true }))?.waiterName ?? null)}>
-            Post as a waiter
-          </Button>
-          {who && (
-            <p role="status" className="text-sm">
-              Approved: this action would be recorded for <strong>{who}</strong>.
-            </p>
-          )}
-        </div>
-      ) : (
-        <p className="rounded-2xl border p-4 text-sm text-muted-foreground">
-          This is your own phone: everything you do is recorded under your name.
-        </p>
-      )}
     </div>
   );
 }
+-> orders -> page.tsx -> // app/pos/(app)/orders/page.tsx
+"use client";
+
+import { useLive, useSalesAction } from "@/components/pos/use-sales";
+import { usePosAuth } from "@/components/pos/pos-auth-provider";
+import { Button } from "@/components/ui/button";
+import { ADVANCE_ORDER, KITCHEN_QUERY, orderTitle, type Order } from "@/lib/pos/sales";
+
+export default function MyOrdersPage() {
+  const { session } = usePosAuth();
+  const { data, error, refresh } = useLive<{ posKitchenOrders: Order[] }>(KITCHEN_QUERY, undefined, 10_000);
+  const { run, busy } = useSalesAction();
+  const orders = data?.posKitchenOrders.filter((o) => session?.mode === "station" || o.mine);
+  // Ready food first: it is the thing going cold.
+  const sorted = orders && [...orders].sort((a, b) => Number(isReady(b)) - Number(isReady(a)));
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-semibold">My orders</h1>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {!orders && !error && <p className="py-8 text-center text-muted-foreground">Loading…</p>}
+      {orders?.length === 0 && <p className="py-8 text-center text-muted-foreground">Nothing is waiting.</p>}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {sorted?.map((o) => (
+          <article key={o.id} className={`space-y-3 rounded-xl border p-4 ${isReady(o) ? "border-primary border-2" : ""}`}>
+            <h2 className="text-lg font-semibold">{orderTitle(o)}</h2>
+            <ul className="space-y-1 text-sm">
+              {o.lines.filter((l) => l.status !== "cancelled" && l.status !== "served").map((l) => (
+                <li key={l.id} className="flex justify-between gap-2">
+                  <span>{l.quantity} × {l.name}</span>
+                  <span className="text-muted-foreground">{l.status}</span>
+                </li>
+              ))}
+            </ul>
+            {isReady(o) && (
+              <Button className="h-12 w-full" disabled={busy} onClick={async () => { await run(ADVANCE_ORDER, "posAdvanceOrder", { orderId: o.id, fromStatus: "ready" }); void refresh(); }}>
+                Served
+              </Button>
+            )}
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function isReady(o: Order) {
+  return o.lines.some((l) => l.status === "ready");
+}
+-> -> sell -> page.tsx ->// app/pos/(app)/sell/page.tsx
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useRef, useState } from "react";
+import { Minus, Plus } from "lucide-react";
+import { toast } from "react-toastify";
+
+import { useMenu, useSalesAction } from "@/components/pos/use-sales";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { ADD_LINES, CREATE_ORDER, KINDS, requestId, type MenuItem } from "@/lib/pos/sales";
+
+export default function SellPage() {
+  // useSearchParams needs a Suspense boundary for `next build`.
+  return (
+    <Suspense fallback={null}>
+      <Sell />
+    </Suspense>
+  );
+}
+
+function Sell() {
+  const orderId = useSearchParams().get("order"); // set = adding to an existing tab
+  const router = useRouter();
+  const { menu, money, error, refresh } = useMenu();
+  const { run, busy } = useSalesAction();
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [search, setSearch] = useState("");
+  const [kind, setKind] = useState("dine_in");
+  const [label, setLabel] = useState("");
+  const [sheet, setSheet] = useState(false);
+  const retry = useRef<string | null>(null);
+
+  const items = menu?.items ?? [];
+  const chosen = items.filter((i) => cart[i.id]);
+  const count = chosen.reduce((n, i) => n + cart[i.id], 0);
+  const total = chosen.reduce((n, i) => n + Number(i.price) * cart[i.id], 0); // preview; server prices it
+  const shown = items.filter((i) => i.name.toLowerCase().includes(search.trim().toLowerCase()));
+
+  const change = (item: MenuItem, by: number) => {
+    retry.current = null;
+    setCart((c) => {
+      const next = { ...c, [item.id]: Math.max(0, Math.min(999, (c[item.id] ?? 0) + by)) };
+      if (!next[item.id]) delete next[item.id];
+      return next;
+    });
+  };
+
+  const send = async () => {
+    retry.current ??= requestId();
+    const lines = chosen.map((i) => ({ productId: i.id, quantity: cart[i.id] }));
+    const done = orderId
+      ? await run(ADD_LINES, "posAddOrderLines", { input: { orderId, requestId: retry.current, lines } }, { signed: true })
+      : await run(CREATE_ORDER, "posCreateOrder", { input: { requestId: retry.current, kind, label, lines } }, { signed: true });
+    void refresh(); // portions left have changed
+    if (!done) return;
+    toast.success("Sent to the kitchen.");
+    retry.current = null;
+    setCart({});
+    setLabel("");
+    setSheet(false);
+    if (orderId) router.push("/pos/tabs");
+  };
+
+  const ticket = (
+    <div className="space-y-4">
+      {orderId ? (
+        <p className="text-sm">
+          Adding to an open tab. <Link href="/pos/sell" className="underline">Start a new order instead</Link>
+        </p>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-1">
+            {KINDS.map((k) => (
+              <Button key={k.value} variant={kind === k.value ? "default" : "outline"} aria-pressed={kind === k.value} className="h-11" onClick={() => { retry.current = null; setKind(k.value); }}>
+                {k.label}
+              </Button>
+            ))}
+          </div>
+          <Input className="h-11" placeholder="Table or customer name" aria-label="Table or customer name" value={label} maxLength={80} onChange={(e) => { retry.current = null; setLabel(e.target.value); }} />
+        </>
+      )}
+      {chosen.length === 0 ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">Tap an item to add it.</p>
+      ) : (
+        <ul className="divide-y">
+          {chosen.map((i) => (
+            <li key={i.id} className="flex items-center gap-2 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{i.name}</p>
+                <p className="text-sm text-muted-foreground">{money(Number(i.price) * cart[i.id])}</p>
+              </div>
+              <Button variant="outline" size="icon" className="size-11" aria-label={`One less ${i.name}`} onClick={() => change(i, -1)}><Minus className="size-4" /></Button>
+              <span className="w-7 text-center tabular-nums">{cart[i.id]}</span>
+              <Button variant="outline" size="icon" className="size-11" aria-label={`One more ${i.name}`} onClick={() => change(i, 1)}><Plus className="size-4" /></Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex justify-between border-t pt-3 text-lg font-semibold">
+        <span>Total</span>
+        <span className="tabular-nums">{money(total)}</span>
+      </div>
+      <Button size="lg" className="h-14 w-full text-base" disabled={!count || busy} onClick={send}>
+        {busy ? "Sending…" : "Send to kitchen"}
+      </Button>
+    </div>
+  );
+
+  return (
+    <div className="grid gap-4 pb-20 lg:grid-cols-[1fr_22rem] lg:pb-0">
+      <section className="space-y-3">
+        <Input className="h-12" type="search" placeholder="Search the menu" aria-label="Search the menu" value={search} onChange={(e) => setSearch(e.target.value)} />
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {!menu && !error && <p className="py-8 text-center text-muted-foreground">Loading the menu…</p>}
+        {menu && shown.length === 0 && <p className="py-8 text-center text-muted-foreground">No items match. Add products in the back office.</p>}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          {shown.map((i) => (
+            <button
+              key={i.id} type="button" disabled={i.portionsLeft === 0} onClick={() => change(i, 1)}
+              className="relative flex min-h-24 flex-col justify-between rounded-xl border p-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+            >
+              <span className="font-medium leading-tight">{i.name}</span>
+              <span className="text-sm">{money(i.price)}</span>
+              {i.portionsLeft !== null && i.portionsLeft <= 5 && (
+                <span className="text-xs text-destructive">{i.portionsLeft === 0 ? "Sold out" : `${i.portionsLeft} left`}</span>
+              )}
+              {cart[i.id] ? (
+                <span className="absolute right-2 top-2 rounded-full bg-primary px-2 text-sm text-primary-foreground">{cart[i.id]}</span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <aside className="hidden self-start rounded-xl border p-4 lg:sticky lg:top-4 lg:block">{ticket}</aside>
+
+      <div className="fixed inset-x-0 bottom-0 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
+        <Button size="lg" className="h-14 w-full text-base" onClick={() => setSheet(true)}>
+          View order ({count}) {money(total)}
+        </Button>
+      </div>
+      <Dialog open={sheet} onOpenChange={setSheet}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto lg:hidden">
+          <DialogHeader><DialogTitle>Order</DialogTitle></DialogHeader>
+          {ticket}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+-> shift -> page.tsx -> // app/pos/(app)/shift/page.tsx
+"use client";
+
+import { useState } from "react";
+import { toast } from "react-toastify";
+
+import { useLive, useSalesAction } from "@/components/pos/use-sales";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { CLOSE_SHIFT, METHODS, OPEN_SHIFT, SHIFT_QUERY, type Shift } from "@/lib/pos/sales";
+
+export default function ShiftPage() {
+  const { data, error, refresh } = useLive<{ posShift: Shift | null }>(SHIFT_QUERY);
+  if (error) return <p role="alert" className="text-sm text-destructive">{error}</p>;
+  if (!data) return <p className="py-8 text-center text-muted-foreground">Loading…</p>;
+  // The key resets the inputs when we switch between opening and closing.
+  return <ShiftForm key={data.posShift?.id ?? "closed"} shift={data.posShift} done={refresh} />;
+}
+
+function ShiftForm({ shift, done }: { shift: Shift | null; done: () => void }) {
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [note, setNote] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const { run, busy } = useSalesAction();
+  const amounts = METHODS.map((m) => ({ method: m.value, amount: values[m.value] || "0" }));
+  // Closing must be a real count: every box filled, even with 0.
+  const complete = !shift || METHODS.every((m) => values[m.value]?.length);
+
+  const submit = async () => {
+    const ok = shift
+      ? await run(CLOSE_SHIFT, "posCloseShift", { shiftId: shift.id, counted: amounts, note })
+      : await run(OPEN_SHIFT, "posOpenShift", { amounts });
+    if (!ok) return setConfirming(false);
+    toast.success(shift ? "Shift closed." : "Shift started.");
+    done();
+  };
+
+  return (
+    <div className="mx-auto max-w-md space-y-4">
+      <div>
+        <h1 className="text-2xl font-semibold">{shift ? `Close shift ${shift.number}` : "Start a shift"}</h1>
+        <p className="text-sm text-muted-foreground">
+          {shift
+            ? `Opened by ${shift.openedBy}, ${new Date(shift.openedAt).toLocaleString()}. Count what you have now.`
+            : "Enter what is in the till for each payment method."}
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {METHODS.map((m) => (
+          <label key={m.value} className="space-y-1 text-sm font-medium">
+            {m.label}
+            <Input type="number" inputMode="decimal" min="0" className="h-12" placeholder="0" value={values[m.value] ?? ""} onChange={(e) => { setConfirming(false); setValues((v) => ({ ...v, [m.value]: e.target.value })); }} />
+          </label>
+        ))}
+      </div>
+      {shift && <Input className="h-12" placeholder="Note (optional)" aria-label="Note" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}
+      {confirming && <p role="status" className="text-sm">A closed shift can’t be edited. Check your figures, then close it.</p>}
+      <Button size="lg" className="h-14 w-full text-base" disabled={busy || !complete} onClick={() => (shift && !confirming ? setConfirming(true) : submit())}>
+        {!shift ? "Start shift" : confirming ? "Yes, close shift" : "Close shift"}
+      </Button>
+    </div>
+  );
+}
+-> tabs.page.tsx -> // app/pos/(app)/tabs/page.tsx
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { X } from "lucide-react";
+
+import { PaymentDialog } from "@/components/pos/payment-dialog";
+import { usePosAuth } from "@/components/pos/pos-auth-provider";
+import { useLive, useMenu, useSalesAction } from "@/components/pos/use-sales";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { POS_PERMISSIONS } from "@/lib/pos/config";
+import { CANCEL_LINE, ORDERS_QUERY, orderTitle, type Order, type OrderLine } from "@/lib/pos/sales";
+
+export default function TabsPage() {
+  const { session, can } = usePosAuth();
+  const [status, setStatus] = useState<"open" | "paid">("open");
+  const { data, error, refresh } = useLive<{ posOrders: Order[] }>(ORDERS_QUERY, { status }, 15_000);
+  const { menu, money } = useMenu();
+  const [paying, setPaying] = useState<Order | null>(null);
+  const [cancelling, setCancelling] = useState<OrderLine | null>(null);
+  // On a shared terminal the server checks the permission of the waiter whose PIN is entered.
+  const mayPay = session?.mode === "station" || can(POS_PERMISSIONS.takePayment);
+  const orders = data?.posOrders;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        {(["open", "paid"] as const).map((s) => (
+          <Button key={s} variant={status === s ? "default" : "outline"} aria-pressed={status === s} className="h-11 flex-1 sm:flex-none sm:px-8" onClick={() => setStatus(s)}>
+            {s === "open" ? "Open tabs" : "Paid"}
+          </Button>
+        ))}
+      </div>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {!orders && !error && <p className="py-8 text-center text-muted-foreground">Loading…</p>}
+      {orders?.length === 0 && (
+        <p className="py-8 text-center text-muted-foreground">
+          {status === "open" ? <>No open tabs. <Link href="/pos/sell" className="underline">Take an order</Link></> : "Nothing paid yet."}
+        </p>
+      )}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {orders?.map((o) => (
+          <article key={o.id} className="flex flex-col gap-3 rounded-xl border p-4">
+            <header className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="truncate text-lg font-semibold">{orderTitle(o)}</h2>
+                <p className="text-sm text-muted-foreground">{o.waiter}</p>
+              </div>
+              <p className="text-lg font-semibold tabular-nums">{money(o.total)}</p>
+            </header>
+            <ul className="flex-1 divide-y">
+              {o.lines.map((l) => (
+                <li key={l.id} className="flex items-center gap-2 py-1.5 text-sm">
+                  <span className={l.status === "cancelled" ? "flex-1 line-through opacity-60" : "flex-1"}>
+                    {l.quantity} × {l.name}
+                  </span>
+                  <Badge variant="secondary">{l.status}</Badge>
+                  {status === "open" && l.status !== "cancelled" && (
+                    <Button variant="ghost" size="icon" aria-label={`Cancel ${l.name}`} onClick={() => setCancelling(l)}>
+                      <X className="size-4" />
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {Number(o.paid) > 0 && o.status === "open" && <p className="text-sm">Paid so far: {money(o.paid)}</p>}
+            {status === "open" && (
+              <div className="flex gap-2">
+                <Button variant="outline" className="h-12 flex-1" nativeButton={false} render={<Link href={`/pos/sell?order=${o.id}`} />}>Add items</Button>
+                {mayPay && <Button className="h-12 flex-1" disabled={!menu} onClick={() => setPaying(o)}>Take payment</Button>}
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+      {paying && menu && (
+        <PaymentDialog order={paying} decimals={menu.decimals} money={money} onClose={() => { setPaying(null); void refresh(); }} onPaid={() => { setPaying(null); void refresh(); }} />
+      )}
+      {cancelling && <CancelDialog line={cancelling} onClose={() => { setCancelling(null); void refresh(); }} />}
+    </div>
+  );
+}
+
+function CancelDialog({ line, onClose }: { line: OrderLine; onClose: () => void }) {
+  const [reason, setReason] = useState("");
+  const { run, busy } = useSalesAction();
+  const submit = async () => {
+    const done = await run(CANCEL_LINE, "posCancelOrderLine", { input: { lineId: line.id, reason } }, { signed: true });
+    if (done) onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader><DialogTitle>Cancel {line.quantity} × {line.name}?</DialogTitle></DialogHeader>
+        {line.status !== "new" && (
+          <p className="text-sm">The kitchen has started this, so its ingredients will be recorded as wastage.</p>
+        )}
+        <Input className="h-12" placeholder="Reason" aria-label="Reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+        <Button variant="destructive" className="h-12" disabled={busy || reason.trim().length < 3} onClick={submit}>
+          Cancel item
+        </Button>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 -> layout.tsx ->recipies-> type.ts -> export type Recipe = {
   id: string;
   productId: string;
@@ -11618,6 +12180,140 @@ function ResetDialog({ waiter, onClose, onSaved }: { waiter: PosWaiter | null; o
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+-> sales-> page.tsx -> // app/dashboard/sales/page.tsx
+"use client";
+
+import { useState } from "react";
+
+import { useAuth } from "@/components/auth-provider";
+import { RequireAuth } from "@/components/require-auth";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useLive } from "@/components/pos/use-sales";
+import { METHODS, SALES_ORDERS_QUERY, SALES_SHIFTS_QUERY, orderTitle, type Order, type Shift } from "@/lib/pos/sales";
+import { useCompanyMoney } from "@/lib/use-company-money";
+
+const PAGE = 50;
+
+export default function SalesPage() {
+  return (
+    <RequireAuth>
+      <Sales />
+    </RequireAuth>
+  );
+}
+
+function Sales() {
+  const { hasPermission } = useAuth();
+  if (!hasPermission("sales.view_sales")) return <p className="p-4">You don’t have permission to view sales.</p>;
+  return (
+    <div className="space-y-4 p-4">
+      <h1 className="text-2xl font-semibold">Sales</h1>
+      <Tabs defaultValue="orders">
+        <TabsList>
+          <TabsTrigger value="orders">Orders</TabsTrigger>
+          <TabsTrigger value="shifts">Shifts</TabsTrigger>
+        </TabsList>
+        <TabsContent value="orders"><Orders /></TabsContent>
+        <TabsContent value="shifts"><Shifts /></TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function Orders() {
+  const [offset, setOffset] = useState(0);
+  const { data, error } = useLive<{ salesOrders: Order[] }>(SALES_ORDERS_QUERY, { offset });
+  const { formatMoney } = useCompanyMoney();
+  if (error) return <p role="alert" className="text-destructive">{error}</p>;
+  if (!data) return <p className="text-muted-foreground">Loading…</p>;
+  const rows = data.salesOrders;
+
+  return (
+    <div className="space-y-3">
+      <div className="overflow-x-auto rounded-xl border">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-left">
+              <th className="p-3">Order</th>
+              <th className="hidden p-3 md:table-cell">Time</th>
+              <th className="hidden p-3 sm:table-cell">Waiter</th>
+              <th className="p-3">Status</th>
+              <th className="p-3 text-right">Total</th>
+              <th className="hidden p-3 text-right sm:table-cell">Paid</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((o) => (
+              <tr key={o.id} className="border-b last:border-0">
+                <td className="p-3">{orderTitle(o)}</td>
+                <td className="hidden p-3 md:table-cell">{new Date(o.createdAt).toLocaleString()}</td>
+                <td className="hidden p-3 sm:table-cell">{o.waiter}</td>
+                <td className="p-3"><Badge variant="secondary">{o.status}</Badge></td>
+                <td className="p-3 text-right tabular-nums">{formatMoney(o.total)}</td>
+                <td className="hidden p-3 text-right tabular-nums sm:table-cell">{formatMoney(o.paid)}</td>
+              </tr>
+            ))}
+            {rows.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No orders yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" disabled={!offset} onClick={() => setOffset(offset - PAGE)}>Newer</Button>
+        <Button variant="outline" disabled={rows.length < PAGE} onClick={() => setOffset(offset + PAGE)}>Older</Button>
+      </div>
+    </div>
+  );
+}
+
+function Shifts() {
+  const { data, error } = useLive<{ salesShifts: Shift[] }>(SALES_SHIFTS_QUERY);
+  const { formatMoney } = useCompanyMoney();
+  if (error) return <p role="alert" className="text-destructive">{error}</p>;
+  if (!data) return <p className="text-muted-foreground">Loading…</p>;
+  if (!data.salesShifts.length) return <p className="text-muted-foreground">No shifts yet.</p>;
+
+  return (
+    <div className="grid gap-3 lg:grid-cols-2">
+      {data.salesShifts.map((s) => (
+        <article key={s.id} className="space-y-3 rounded-xl border p-4">
+          <header>
+            <h2 className="font-semibold">Shift {s.number} {s.closedAt ? "" : "(open)"}</h2>
+            <p className="text-sm text-muted-foreground">
+              {s.openedBy}, {new Date(s.openedAt).toLocaleString()}
+              {s.closedAt && ` to ${new Date(s.closedAt).toLocaleString()}, closed by ${s.closedBy}`}
+            </p>
+          </header>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-right">
+                  <th className="py-1 text-left">Method</th><th>Opening</th><th>Expected</th><th>Counted</th><th>Difference</th>
+                </tr>
+              </thead>
+              <tbody>
+                {s.amounts.map((a) => {
+                  const diff = a.counted === null || a.expected === null ? null : Number(a.counted) - Number(a.expected);
+                  return (
+                    <tr key={a.method} className="text-right tabular-nums">
+                      <td className="py-1 text-left">{METHODS.find((m) => m.value === a.method)?.label}</td>
+                      <td>{formatMoney(a.opening)}</td>
+                      <td>{formatMoney(a.expected)}</td>
+                      <td>{formatMoney(a.counted)}</td>
+                      <td className={diff ? "font-semibold text-destructive" : ""}>{formatMoney(diff)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {s.note && <p className="text-sm">{s.note}</p>}
+        </article>
+      ))}
+    </div>
   );
 }
 -> users ->bulk-action-button.tsx -> "use client";

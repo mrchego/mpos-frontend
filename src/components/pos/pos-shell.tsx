@@ -19,10 +19,10 @@ import { useIdleLogout } from "./use-idle-logout";
  */
 const NAV = [
   { href: "/pos/sell", label: "Sell", permission: POS_PERMISSIONS.sell, ready: true },
-  { href: "/pos/tabs", label: "Tabs", permission: POS_PERMISSIONS.sell, ready: false },
-  { href: "/pos/orders", label: "My orders", permission: POS_PERMISSIONS.sell, ready: false },
-  { href: "/pos/kitchen", label: "Kitchen", permission: POS_PERMISSIONS.viewKitchen, ready: false },
-  { href: "/pos/shift", label: "Shift", permission: POS_PERMISSIONS.manageShift, ready: false },
+  { href: "/pos/tabs", label: "Tabs", permission: POS_PERMISSIONS.sell, ready: true },
+  { href: "/pos/orders", label: "My orders", permission: POS_PERMISSIONS.sell, ready: true },
+  { href: "/pos/kitchen", label: "Kitchen", permission: POS_PERMISSIONS.viewKitchen, ready: true },
+  { href: "/pos/shift", label: "Shift", permission: POS_PERMISSIONS.manageShift, ready: true },
 ] as const;
 
 export function PosShell({ children }: { children: ReactNode }) {

@@ -38,6 +38,7 @@ import {
   Boxes,
   ChefHat,
   ShoppingBag,
+  Receipt,
 } from "lucide-react";
 import { useCompanyLogo } from "@/lib/use-company-logo";
 
@@ -72,6 +73,12 @@ const links = [
     label: "Purchases",
     icon: ShoppingBag,
     permission: "purchases.view_purchase",
+  },
+  {
+    href: "/dashboard/sales",
+    label: "Sales",
+    icon: Receipt,
+    permission: "sales.view_sales",
   },
   {
     href: "/dashboard/staff",
