@@ -12316,25 +12316,358 @@ function Shifts() {
     </div>
   );
 }
--> customers-> page.tsx ->"use client";
+-> customers->[customerId]->"use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
-
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { RequireAuth } from "@/components/require-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { gqlFetch } from "@/lib/graphql-client";
 import { useCompanyMoney } from "@/lib/use-company-money";
+import { useCompanyTime } from "@/lib/use-company-time";
+import { CustomerDialog } from "../customer-dialog";
+import { ACTIONS, EntryDialog, type Action } from "../entry-dialog";
+import { SET_ACTIVE } from "../mutation";
+import { CUSTOMER_DETAIL } from "../query";
+import { runMutation } from "../run-mutation";
+import type { Customer, Statement, WalletEntry } from "../types";
 
-type Customer = { id: string; name: string; phone: string; creditLimit: string; balance: string };
-type Result = { success: boolean; errors?: { message: string }[] };
+type Detail = { customer: Customer | null; customerStatement: Statement; customerWalletEntries: WalletEntry[] };
 
-const LIST = `query Customers { customers { id name phone creditLimit balance } }`;
-const CREATE = `mutation C($input: CreateCustomerInput!) {
-  r: createCustomer(input: $input) { success errors { message } } }`;
-const entry = (field: string) => `mutation E($input: CreditEntryInput!) {
-  r: ${field}(input: $input) { success errors { message } } }`;
+export default function CustomerPage() {
+  return <RequireAuth><CustomerDetail /></RequireAuth>;
+}
+
+function CustomerDetail() {
+  const { customerId } = useParams<{ customerId: string }>();
+  const { hasPermission } = useAuth();
+  const { formatMoney } = useCompanyMoney();
+  const { formatDate } = useCompanyTime();
+  const [data, setData] = useState<Detail | null>(null);
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [action, setAction] = useState<Action | null>(null);
+  const canView = hasPermission("customers.view_customer");
+
+  const load = useCallback(async () => {
+    try {
+      setData(await gqlFetch<Detail>(CUSTOMER_DETAIL,
+        { id: customerId, start: start || null, end: end || null }, { fetchPolicy: "network-only" }));
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [customerId, start, end]);
+  useEffect(() => { if (canView) void load(); }, [canView, load]);
+
+  if (!canView) return <p className="p-4">You don’t have permission to view customers.</p>;
+  if (!data) return <p className="p-4">{error || "Loading customer…"}</p>;
+  const c = data.customer;
+  if (!c) return <p className="p-4">That customer was not found.</p>;
+  const statement = data.customerStatement;
+  // Noon UTC keeps a date-only value on the same day in the company's time zone.
+  const day = (value: string) => formatDate(`${value}T12:00:00Z`);
+
+  async function toggleActive() {
+    const message = await runMutation(SET_ACTIVE, { customerId, isActive: !c!.isActive }, "Customer updated");
+    if (message) return setError(message);
+    await load();
+  }
+
+  const ageing = [
+    ["Not yet due", statement.ageing.current], ["1–30 days late", statement.ageing.days1To30],
+    ["31–60", statement.ageing.days31To60], ["61–90", statement.ageing.days61To90],
+    ["Over 90", statement.ageing.daysOver90],
+  ];
+
+  return (
+    <div className="space-y-5 p-4">
+      <Link href="/dashboard/customers" className="text-sm underline">Back to customers</Link>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="break-words text-2xl font-semibold">{c.name}</h1>
+          <p className="text-muted-foreground">{[c.phone, c.email, c.address].filter(Boolean).join(", ")}</p>
+          <p className="tabular-nums">
+            Owes {formatMoney(c.balance)} of a {formatMoney(c.creditLimit)} limit. Wallet {formatMoney(c.walletBalance)}.
+          </p>
+        </div>
+        {hasPermission("customers.manage_customer") && (
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setEditing(true)}>Edit</Button>
+            <Button variant="outline" onClick={toggleActive}>{c.isActive ? "Switch off" : "Switch on"}</Button>
+          </div>
+        )}
+      </div>
+      {error && <p role="alert" className="text-destructive">{error}</p>}
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        {(Object.keys(ACTIONS) as Action[]).filter((key) => hasPermission(ACTIONS[key].permission)).map((key) => (
+          <Button key={key} variant={key === "repay" ? "default" : "secondary"} onClick={() => setAction(key)}>
+            {ACTIONS[key].title}
+          </Button>
+        ))}
+      </div>
+
+      <section className="space-y-2">
+        <h2 className="font-semibold">Overdue as of today</h2>
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {ageing.map(([label, value]) => (
+            <div key={label} className="rounded-lg border p-2">
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="tabular-nums">{formatMoney(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="font-semibold">Statement</h2>
+          <div className="flex gap-2">
+            <Input type="date" aria-label="From date" value={start} onChange={(e) => setStart(e.target.value)} />
+            <Input type="date" aria-label="To date" value={end} onChange={(e) => setEnd(e.target.value)} />
+          </div>
+        </div>
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full min-w-[36rem] text-sm">
+            <thead className="bg-muted/50 text-left">
+              <tr><th className="p-2">Date</th><th>Note</th><th>Due</th>
+                <th className="text-right">Amount</th><th className="p-2 text-right">Balance</th></tr>
+            </thead>
+            <tbody className="divide-y tabular-nums">
+              <tr><td className="p-2" colSpan={4}>Balance brought forward</td>
+                <td className="p-2 text-right">{formatMoney(statement.opening)}</td></tr>
+              {statement.rows.map((row) => (
+                <tr key={row.id}>
+                  <td className="p-2">{day(row.date)}</td><td>{row.note}</td>
+                  <td>{row.dueDate ? day(row.dueDate) : ""}</td>
+                  <td className="text-right">{formatMoney(row.amount)}</td>
+                  <td className="p-2 text-right">{formatMoney(row.balance)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="font-semibold">Wallet history</h2>
+        {data.customerWalletEntries.length === 0 ? <p className="text-sm text-muted-foreground">No deposits yet.</p> : (
+          <ul className="divide-y rounded-lg border text-sm">
+            {data.customerWalletEntries.map((w) => (
+              <li key={w.id} className="flex justify-between gap-3 p-2">
+                <span className="min-w-0 break-words">{formatDate(w.createdAt)}, {w.note}</span>
+                <span className="tabular-nums">{formatMoney(w.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {editing && <CustomerDialog customer={c} onClose={() => setEditing(false)} onSaved={load} />}
+      {action && <EntryDialog action={action} customerId={c.id} onClose={() => setAction(null)} onSaved={load} />}
+    </div>
+  );
+}
+->  customer-dialog.tsx-> "use client";
+
+import { FormEvent, useState } from "react";
+import { Field, FormError } from "@/components/form-field";
+import { PhoneInput } from "@/components/phone-input";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { moneyInputValue } from "@/lib/money";
+import { useCompanyMoney } from "@/lib/use-company-money";
+import { CREATE_CUSTOMER, UPDATE_CUSTOMER } from "./mutation";
+import { runMutation } from "./run-mutation";
+import type { Customer } from "./types";
+
+/** Mount it only while open, so every opening starts with fresh values. */
+export function CustomerDialog({ customer, onClose, onSaved }: {
+  customer?: Customer; onClose: () => void; onSaved: () => void;
+}) {
+  const { step, currency } = useCompanyMoney();
+  const [form, setForm] = useState({
+    name: customer?.name ?? "", phone: customer?.phone ?? "", email: customer?.email ?? "",
+    address: customer?.address ?? "", taxId: customer?.taxId ?? "", notes: customer?.notes ?? "",
+    creditLimit: moneyInputValue(customer?.creditLimit ?? "0"),
+  });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (key: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    const input = customer ? { ...form, customerId: customer.id } : form;
+    const message = await runMutation(customer ? UPDATE_CUSTOMER : CREATE_CUSTOMER, { input },
+      customer ? "Customer updated" : "Customer added");
+    setBusy(false);
+    if (message) return setError(message);
+    onSaved();
+    onClose();
+  }
+
+  const text = (key: "name" | "email" | "address" | "taxId" | "notes", label: string, required = false) => (
+    <Field label={label} htmlFor={key}>
+      <Input id={key} required={required} type={key === "email" ? "email" : "text"}
+        value={form[key]} onChange={(e) => set(key)(e.target.value)} />
+    </Field>
+  );
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader><DialogTitle>{customer ? "Edit customer" : "Add customer"}</DialogTitle></DialogHeader>
+        <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+          {text("name", "Name", true)}
+          <Field label="Phone" htmlFor="phone">
+            <PhoneInput id="phone" required value={form.phone} onChange={set("phone")} inspect />
+          </Field>
+          <Field label={`Credit limit (${currency})`} htmlFor="creditLimit">
+            <Input id="creditLimit" type="number" min="0" step={step} required value={form.creditLimit}
+              onChange={(e) => set("creditLimit")(e.target.value)} />
+          </Field>
+          {text("email", "Email")}
+          {text("address", "Address")}
+          {text("taxId", "KRA PIN / tax ID")}
+          <div className="sm:col-span-2">{text("notes", "Notes")}</div>
+          <div className="sm:col-span-2"><FormError message={error} /></div>
+          <DialogFooter className="sm:col-span-2">
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={busy}>Save customer</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+-> entry-dialog.tsx -> "use client";
+
+import { FormEvent, useState } from "react";
+import { Field, FormError } from "@/components/form-field";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { useCompanyMoney } from "@/lib/use-company-money";
+import { DEPOSIT, PAY_FROM_WALLET, RECORD_DEBT, RECORD_REPAYMENT, REFUND } from "./mutation";
+import { runMutation } from "./run-mutation";
+
+export const ACTIONS = {
+  debt: { title: "Add debt", query: RECORD_DEBT, permission: "customers.give_credit", method: false, note: true },
+  repay: { title: "Record repayment", query: RECORD_REPAYMENT, permission: "customers.receive_repayment", method: true, note: true },
+  walletPay: { title: "Pay from wallet", query: PAY_FROM_WALLET, permission: "customers.receive_repayment", method: false, note: false },
+  deposit: { title: "Deposit to wallet", query: DEPOSIT, permission: "customers.manage_wallet", method: true, note: true },
+  refund: { title: "Refund from wallet", query: REFUND, permission: "customers.manage_wallet", method: true, note: true },
+} as const;
+
+export type Action = keyof typeof ACTIONS;
+
+export function EntryDialog({ action, customerId, onClose, onSaved }: {
+  action: Action; customerId: string; onClose: () => void; onSaved: () => void;
+}) {
+  const config = ACTIONS[action];
+  const { step, currency } = useCompanyMoney();
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [method, setMethod] = useState("cash");
+  const [dueDate, setDueDate] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  // One id per opened dialog: retrying after a network drop cannot record twice.
+  const [requestId] = useState(() => crypto.randomUUID());
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    const input = {
+      customerId, amount, requestId,
+      ...(config.note && { note }),
+      ...(config.method && { method }),
+      ...(action === "debt" && { dueDate: dueDate || null }),
+    };
+    const message = await runMutation(config.query, { input }, "Saved");
+    setBusy(false);
+    if (message) return setError(message);
+    onSaved();
+    onClose();
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader><DialogTitle>{config.title}</DialogTitle></DialogHeader>
+        <form onSubmit={submit} className="space-y-3">
+          <Field label={`Amount (${currency})`} htmlFor="amount">
+            <Input id="amount" type="number" min={step} step={step} required autoFocus
+              value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </Field>
+          {config.method && (
+            <Field label="Paid by" htmlFor="method">
+              <select id="method" value={method} onChange={(e) => setMethod(e.target.value)}
+                className="h-9 w-full rounded-md border bg-background px-3 text-sm">
+                <option value="cash">Cash</option>
+                <option value="mpesa">M-Pesa</option>
+                <option value="card">Card</option>
+                <option value="cheque">Cheque</option>
+              </select>
+            </Field>
+          )}
+          {action === "debt" && (
+            <Field label="Due date" htmlFor="due" hint="Leave empty for due today.">
+              <Input id="due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+            </Field>
+          )}
+          {config.note && (
+            <Field label="Note" htmlFor="note">
+              <Input id="note" required maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
+            </Field>
+          )}
+          <FormError message={error} />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={busy}>{config.title}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+-> mutation.ts -> const RESULT = `success errors { message field }`;
+const make = (name: string, type: string) =>
+  `mutation ${name}($input: ${type}!) { r: ${name}(input: $input) { ${RESULT} } }`;
+
+export const CREATE_CUSTOMER = make("createCustomer", "CreateCustomerInput");
+export const UPDATE_CUSTOMER = make("updateCustomer", "UpdateCustomerInput");
+export const RECORD_DEBT = make("recordCustomerDebt", "CreditEntryInput");
+export const RECORD_REPAYMENT = make("recordCustomerRepayment", "CreditEntryInput");
+export const DEPOSIT = make("depositToWallet", "WalletEntryInput");
+export const REFUND = make("refundFromWallet", "WalletEntryInput");
+export const PAY_FROM_WALLET = make("payDebtFromWallet", "PayFromWalletInput");
+export const SET_ACTIVE = `mutation setCustomerActive($customerId: ID!, $isActive: Boolean!) {
+  r: setCustomerActive(customerId: $customerId, isActive: $isActive) { ${RESULT} } }`;
+-> page.tsx -> "use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { type PaginationState } from "@tanstack/react-table";
+import { useAuth } from "@/components/auth-provider";
+import { RequireAuth } from "@/components/require-auth";
+import { ServerPagination } from "@/components/server-pagination";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { gqlFetch } from "@/lib/graphql-client";
+import { useCompanyMoney } from "@/lib/use-company-money";
+import { useDebouncedValue } from "../inventory/use-debounced-value";
+import { CustomerDialog } from "./customer-dialog";
+import { CUSTOMER_PAGE, SUMMARY } from "./query";
+import type { Customer, Summary } from "./types";
 
 export default function CustomersPage() {
   return <RequireAuth><Customers /></RequireAuth>;
@@ -12343,100 +12676,145 @@ export default function CustomersPage() {
 function Customers() {
   const { hasPermission } = useAuth();
   const { formatMoney } = useCompanyMoney();
-  const [rows, setRows] = useState<Customer[] | null>(null);
+  const [searchInput, setSearchInput] = useState("");
+  const search = useDebouncedValue(searchInput);
+  const [owingOnly, setOwingOnly] = useState(false);
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
+  const [data, setData] = useState<{ items: Customer[]; totalCount: number } | null>(null);
+  const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
+  const [adding, setAdding] = useState(false);
   const canView = hasPermission("customers.view_customer");
 
   const load = useCallback(async () => {
     try {
-      const data = await gqlFetch<{ customers: Customer[] }>(LIST, {}, { fetchPolicy: "network-only" });
-      setRows(data.customers);
+      const options = { fetchPolicy: "network-only" } as const;
+      const [page, totals] = await Promise.all([
+        gqlFetch<{ customerPage: { items: Customer[]; totalCount: number } }>(CUSTOMER_PAGE, {
+          search, owingOnly, limit: pagination.pageSize, offset: pagination.pageIndex * pagination.pageSize,
+        }, options),
+        gqlFetch<{ receivablesSummary: Summary }>(SUMMARY, {}, options),
+      ]);
+      setData(page.customerPage);
+      setSummary(totals.receivablesSummary);
+      setError("");
     } catch (e) {
       setError((e as Error).message);
     }
-  }, []);
+  }, [search, owingOnly, pagination]);
   useEffect(() => { if (canView) void load(); }, [canView, load]);
 
-  async function run(query: string, variables: Record<string, unknown>) {
-    setError("");
-    try {
-      const { r } = await gqlFetch<{ r: Result }>(query, variables);
-      if (!r.success) { setError(r.errors?.[0]?.message ?? "Failed"); return false; }
-      await load();
-      return true;
-    } catch (e) {
-      setError((e as Error).message);
-      return false;
-    }
-  }
-
   if (!canView) return <p className="p-4">You don’t have permission to view customers.</p>;
-  const shown = (rows ?? []).filter((c) => `${c.name} ${c.phone}`.toLowerCase().includes(search.toLowerCase()));
+  const reset = () => setPagination((p) => ({ ...p, pageIndex: 0 }));
 
   return (
     <div className="space-y-4 p-4">
-      <h1 className="text-2xl font-semibold">Customers</h1>
-      {error && <p role="alert" className="text-destructive">{error}</p>}
-      {hasPermission("customers.manage_customer") && (
-        <Form fields={["name", "phone", "creditLimit"]} labels={["Name", "Phone", "Credit limit"]}
-          button="Add customer" onSubmit={(v) => run(CREATE, { input: v })} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold">Customers</h1>
+        {hasPermission("customers.manage_customer") && <Button onClick={() => setAdding(true)}>Add customer</Button>}
+      </div>
+
+      {summary && (
+        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border lg:grid-cols-4">
+          {[
+            ["Owed to you", formatMoney(summary.totalOwed)],
+            ["Overdue", formatMoney(summary.overdue)],
+            ["Customers owing", summary.debtors],
+            ["Held in wallets", formatMoney(summary.walletHeld)],
+          ].map(([label, value]) => (
+            <div key={label} className="bg-background p-3">
+              <dt className="text-sm text-muted-foreground">{label}</dt>
+              <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
       )}
-      <Input placeholder="Search name or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
-      {!rows ? <p>Loading…</p> : shown.length === 0 ? <p>No customers found.</p> : (
-        <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {shown.map((c) => (
-            <li key={c.id} className="space-y-3 rounded-xl border p-4">
-              <div>
-                <p className="font-medium break-words">{c.name}</p>
-                <p className="text-sm text-muted-foreground">{c.phone}</p>
-              </div>
-              <p className="tabular-nums">Owes {formatMoney(c.balance)} of {formatMoney(c.creditLimit)}</p>
-              {([["customers.give_credit", "recordCustomerDebt", "Add debt"],
-                 ["customers.receive_repayment", "recordCustomerRepayment", "Repay"]] as const)
-                .filter(([perm]) => hasPermission(perm))
-                .map(([, field, label]) => (
-                  <Form key={field} fields={["amount", "note"]} labels={["Amount", "Note"]} button={label}
-                    onSubmit={(v, requestId) => run(entry(field), { input: { ...v, customerId: c.id, requestId } })} />
-                ))}
+
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Input className="sm:max-w-xs" placeholder="Search name or phone" aria-label="Search customers"
+          value={searchInput} onChange={(e) => { setSearchInput(e.target.value); reset(); }} />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={owingOnly} onChange={(e) => { setOwingOnly(e.target.checked); reset(); }} />
+          Only customers who owe
+        </label>
+      </div>
+
+      {error && <p role="alert" className="text-destructive">{error}</p>}
+      {!data ? (
+        !error && <p>Loading customers…</p>
+      ) : data.items.length === 0 ? (
+        <p className="rounded-lg border p-6 text-center text-muted-foreground">No customers match. Add one to start.</p>
+      ) : (
+        <ul className="divide-y rounded-lg border">
+          {data.items.map((c) => (
+            <li key={c.id}>
+              <Link href={`/dashboard/customers/${c.id}`}
+                className="grid gap-1 p-3 hover:bg-muted/50 sm:grid-cols-[1fr_auto_auto] sm:items-center sm:gap-6">
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">
+                    {c.name} {!c.isActive && <Badge variant="outline">Switched off</Badge>}
+                  </span>
+                  <span className="text-sm text-muted-foreground">{c.phone}</span>
+                </span>
+                <span className="text-sm tabular-nums sm:text-right">Owes {formatMoney(c.balance)}</span>
+                <span className="text-sm tabular-nums text-muted-foreground sm:text-right">
+                  Wallet {formatMoney(c.walletBalance)}
+                </span>
+              </Link>
             </li>
           ))}
         </ul>
       )}
+      {data && <ServerPagination pagination={pagination} totalCount={data.totalCount} onPaginationChange={setPagination} />}
+      {adding && <CustomerDialog onClose={() => setAdding(false)} onSaved={load} />}
     </div>
   );
 }
+-> query.ts -> const FIELDS = `id name phone email address taxId notes isActive creditLimit balance walletBalance`;
 
-function Form({ fields, labels, button, onSubmit }: {
-  fields: string[]; labels: string[]; button: string;
-  onSubmit: (values: Record<string, string>, requestId: string) => Promise<boolean>;
-}) {
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  // Kept until success, so retrying after a network drop can't record twice.
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+export const CUSTOMER_PAGE = `query CustomerPage($search: String!, $owingOnly: Boolean!, $limit: Int!, $offset: Int!) {
+  customerPage(search: $search, owingOnly: $owingOnly, limit: $limit, offset: $offset) {
+    totalCount items { ${FIELDS} } } }`;
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    if (await onSubmit(values, requestId)) {
-      setValues({});
-      setRequestId(crypto.randomUUID());
-    }
-    setBusy(false);
+export const SUMMARY = `query Receivables { receivablesSummary { totalOwed overdue debtors walletHeld } }`;
+
+export const CUSTOMER_DETAIL = `query CustomerDetail($id: ID!, $start: Date, $end: Date) {
+  customer(id: $id) { ${FIELDS} }
+  customerStatement(customerId: $id, start: $start, end: $end) {
+    opening closing
+    ageing { current days1To30 days31To60 days61To90 daysOver90 }
+    rows { id date note dueDate amount balance } }
+  customerWalletEntries(customerId: $id) { id createdAt note method amount } }`;
+-> run-mutation.ts -> import { toast } from "react-toastify";
+import { gqlFetch } from "@/lib/graphql-client";
+
+type Result = { success: boolean; errors?: { message: string }[] | null };
+
+/** Returns "" on success, otherwise the message to show in the form. */
+export async function runMutation(query: string, variables: Record<string, unknown>, done: string) {
+  try {
+    const { r } = await gqlFetch<{ r: Result }>(query, variables);
+    if (!r.success) return r.errors?.[0]?.message ?? "That did not save.";
+    toast.success(done);
+    return "";
+  } catch (e) {
+    return (e as Error).message;
   }
-
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-      {fields.map((f, i) => (
-        <Input key={f} required aria-label={labels[i]} placeholder={labels[i]} className="sm:w-32 sm:flex-1"
-          inputMode={f === "amount" || f === "creditLimit" ? "decimal" : undefined}
-          value={values[f] ?? ""} onChange={(e) => setValues({ ...values, [f]: e.target.value })} />
-      ))}
-      <Button type="submit" disabled={busy}>{button}</Button>
-    </form>
-  );
 }
+-> types.ts -> export type Customer = {
+  id: string; name: string; phone: string; email: string; address: string; taxId: string; notes: string;
+  isActive: boolean; creditLimit: string; balance: string; walletBalance: string;
+};
+
+export type Statement = {
+  opening: string; closing: string;
+  ageing: { current: string; days1To30: string; days31To60: string; days61To90: string; daysOver90: string };
+  rows: { id: string; date: string; note: string; dueDate: string | null; amount: string; balance: string }[];
+};
+
+export type WalletEntry = { id: string; createdAt: string; note: string; method: string; amount: string };
+export type Summary = { totalOwed: string; overdue: string; debtors: number; walletHeld: string };
+
  ->users ->bulk-action-button.tsx -> "use client";
 
 import { Button } from "@/components/ui/button";
