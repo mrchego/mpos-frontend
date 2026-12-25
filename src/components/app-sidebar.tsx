@@ -81,6 +81,12 @@ const links = [
     permission: "sales.view_sales",
   },
   {
+    href: "/dashboard/customers",
+    label: "Customers",
+    icon: Users,
+    permission: "customers.view_customer",
+  },
+  {
     href: "/dashboard/staff",
     label: "Staff",
     icon: Users,
