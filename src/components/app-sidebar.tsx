@@ -81,7 +81,18 @@ const links = [
     icon: Receipt,
     permission: "sales.view_sales",
   },
-  { href: "/dashboard/customers", label: "Customers", icon: Contact, permission: "customers.view_customer" },
+  {
+    href: "/dashboard/customers",
+    label: "Customers",
+    icon: Contact,
+    permission: "customers.view_customer",
+  },
+  {
+    href: "/dashboard/accounting",
+    label: "Accounting",
+    icon: Receipt,
+    permission: "accounting.view_expense",
+  },
   {
     href: "/dashboard/staff",
     label: "Staff",
