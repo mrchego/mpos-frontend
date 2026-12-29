@@ -40,6 +40,8 @@ import {
   ShoppingBag,
   Receipt,
   Contact,
+  BarChart3,
+
 } from "lucide-react";
 import { useCompanyLogo } from "@/lib/use-company-logo";
 
@@ -51,6 +53,8 @@ const links = [
     icon: Users,
     founderOnly: true,
   },
+  { href: "/dashboard/reports", label: "Reports", icon: BarChart3,
+      anyOf: ["reports.view_sales_report", "reports.view_stock_report"] },
   {
     href: "/dashboard/products",
     label: "Products",
@@ -128,6 +132,7 @@ export function AppSidebar() {
   const visibleLinks = links.filter((link) => {
     if (link.founderOnly) return !!user?.hasFounderAccess;
     if (link.permission) return hasPermission(link.permission);
+    if (link.anyOf) return link.anyOf.some((code) => hasPermission(code));
     return true;
   });
 
