@@ -3955,7 +3955,7 @@ import {
   Shield,
   LogOut,
   ChevronsUpDown,
-  Tablet, UserCheck,Boxes,ChefHat,Receipt,BarChart3,MessageSquare, Tags, Bell
+  Tablet, UserCheck,Boxes,ChefHat,Receipt,BarChart3,MessageSquare, Tags, Bell,ArrowLeftRight
 } from "lucide-react";
 import { useCompanyLogo } from "@/lib/use-company-logo";
 
@@ -3973,6 +3973,8 @@ const links = [
      icon: Boxes,
      permission: "inventory.view_rawmaterial",
    },
+   { href: "/dashboard/transfers", label: "Transfers", icon: ArrowLeftRight,
+   permission: "transfers.view_transfer" },
    {
     href: "/dashboard/recipes",
     label: "Recipes",
@@ -13786,7 +13788,204 @@ export const MARK_READ = `mutation MarkNotificationsRead($input: MarkReadInput!)
 export type NotificationsData = {
   notifications: { totalCount: number; unreadCount: number; items: Notification[] };
 };
-  ->users ->bulk-action-button.tsx -> "use client";
+ ->transfers ->type.ts -> export type Transfer = {
+  id: string;
+  fromBranch: string;
+  toBranch: string;
+  note: string;
+  createdAt: string;
+  lines: { name: string; unit: string; quantity: string }[];
+};
+
+export type TransferForm = {
+  transferDestinations: { id: string; name: string }[];
+  rawMaterials: { items: { id: string; name: string; unit: string; quantityOnHand: string }[] };
+};
+-> transfer-form.tsx ->"use client";
+
+import { useEffect, useState } from "react";
+import { toast } from "react-toastify";
+import { gqlFetch } from "@/lib/graphql-client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { CREATE_TRANSFER_MUTATION } from "./mutation";
+import { TRANSFER_FORM_QUERY } from "./query";
+import type { TransferForm as Options } from "./type";
+
+const SELECT = "h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm";
+const EMPTY = { rawMaterialId: "", quantity: "" };
+
+export function TransferForm({ onSaved }: { onSaved: () => void }) {
+  const [options, setOptions] = useState<Options | null>(null);
+  const [toBranchId, setToBranchId] = useState("");
+  const [lines, setLines] = useState([EMPTY]);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    gqlFetch<Options>(TRANSFER_FORM_QUERY)
+      .then(setOptions)
+      .catch((e: Error) => setError(e.message));
+  }, [version]);
+
+  const update = (index: number, patch: Partial<typeof EMPTY>) =>
+    setLines(lines.map((l, i) => (i === index ? { ...l, ...patch } : l)));
+
+  const ready = toBranchId && lines.every((l) => l.rawMaterialId && Number(l.quantity) > 0);
+
+  async function save() {
+    setSaving(true);
+    setError("");
+    try {
+      const { r } = await gqlFetch<{ r: { success: boolean; errors?: { message: string }[] } }>(
+        CREATE_TRANSFER_MUTATION,
+        { input: { toBranchId, lines, note } },
+      );
+      if (!r.success) return setError(r.errors?.[0]?.message ?? "That did not save.");
+      toast.success("Stock sent");
+      setLines([EMPTY]);
+      setNote("");
+      setVersion((v) => v + 1);
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-lg border p-4">
+      <h2 className="font-medium">Send stock</h2>
+      <select aria-label="Destination branch" className={SELECT} value={toBranchId}
+        onChange={(e) => setToBranchId(e.target.value)}>
+        <option value="">Choose a destination branch</option>
+        {options?.transferDestinations.map((b) => (
+          <option key={b.id} value={b.id}>{b.name}</option>
+        ))}
+      </select>
+
+      {lines.map((line, i) => (
+        <div key={i} className="grid gap-2 sm:grid-cols-[1fr_8rem_auto]">
+          <select aria-label="Item" className={SELECT} value={line.rawMaterialId}
+            onChange={(e) => update(i, { rawMaterialId: e.target.value })}>
+            <option value="">Choose an item</option>
+            {options?.rawMaterials.items.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} ({m.quantityOnHand} {m.unit} on hand)
+              </option>
+            ))}
+          </select>
+          <Input aria-label="Quantity" type="number" inputMode="decimal" min="0" step="0.001"
+            placeholder="Quantity" value={line.quantity}
+            onChange={(e) => update(i, { quantity: e.target.value })} />
+          <Button variant="ghost" disabled={lines.length === 1}
+            onClick={() => setLines(lines.filter((_, x) => x !== i))}>
+            Remove
+          </Button>
+        </div>
+      ))}
+
+      <Button variant="outline" onClick={() => setLines([...lines, EMPTY])}>Add item</Button>
+      <Input aria-label="Note" placeholder="Note (optional)" value={note}
+        onChange={(e) => setNote(e.target.value)} />
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <Button className="w-full sm:w-auto" disabled={!ready || saving} onClick={save}>
+        {saving ? "Sending…" : "Send stock"}
+      </Button>
+    </section>
+  );
+}
+->query.ts ->  export const TRANSFERS_QUERY = `query StockTransfers($offset: Int!) {
+  stockTransfers(limit: 20, offset: $offset) {
+    id fromBranch toBranch note createdAt
+    lines { name unit quantity }
+  }
+}`;
+
+export const TRANSFER_FORM_QUERY = `query TransferForm {
+  transferDestinations { id name }
+  rawMaterials(isActive: true, limit: 200) { items { id name unit quantityOnHand } }
+}`;
+-> page.tsx -> "use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
+import { RequireAuth } from "@/components/require-auth";
+import { Button } from "@/components/ui/button";
+import { gqlFetch } from "@/lib/graphql-client";
+import { TRANSFERS_QUERY } from "./query";
+import { TransferForm } from "./transfer-form";
+import type { Transfer } from "./type";
+
+export default function TransfersPage() {
+  return (
+    <RequireAuth>
+      <TransfersContent />
+    </RequireAuth>
+  );
+}
+
+function TransfersContent() {
+  const { hasPermission } = useAuth();
+  const canView = hasPermission("transfers.view_transfer");
+  const canSend = hasPermission("transfers.add_transfer");
+  const [rows, setRows] = useState<Transfer[]>([]);
+  const [offset, setOffset] = useState(0);
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    if (!canView) return;
+    gqlFetch<{ stockTransfers: Transfer[] }>(TRANSFERS_QUERY, { offset })
+      .then((d) => {
+        setRows(d.stockTransfers);
+        setError("");
+      })
+      .catch((e: Error) => setError(e.message));
+  }, [canView, offset]);
+
+  useEffect(load, [load]);
+
+  if (!canView && !canSend) {
+    return <p className="p-8 text-sm text-muted-foreground">You don&apos;t have permission to view transfers.</p>;
+  }
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-semibold">Stock transfers</h1>
+      {canSend && <TransferForm onSaved={load} />}
+      {canView && (
+        <section className="space-y-3">
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {!error && rows.length === 0 && (
+            <p className="text-sm text-muted-foreground">No transfers to show for this branch.</p>
+          )}
+          {rows.map((t) => (
+            <article key={t.id} className="rounded-lg border p-4 text-sm">
+              <div className="flex flex-col gap-1 sm:flex-row sm:justify-between">
+                <p className="font-medium">{t.fromBranch} to {t.toBranch}</p>
+                <time className="text-muted-foreground">{new Date(t.createdAt).toLocaleString()}</time>
+              </div>
+              <ul className="mt-2">
+                {t.lines.map((l) => (
+                  <li key={l.name}>{l.name}: {l.quantity} {l.unit}</li>
+                ))}
+              </ul>
+              {t.note && <p className="mt-2 text-muted-foreground">{t.note}</p>}
+            </article>
+          ))}
+          <div className="flex gap-2">
+            <Button variant="outline" disabled={offset === 0} onClick={() => setOffset(offset - 20)}>Newer</Button>
+            <Button variant="outline" disabled={rows.length < 20} onClick={() => setOffset(offset + 20)}>Older</Button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+ ->users ->bulk-action-button.tsx -> "use client";
 
 import { Button } from "@/components/ui/button";
 import type { LucideIcon } from "lucide-react";

@@ -44,6 +44,7 @@ import {
   MessageSquare,
   Tags,
   Bell,
+  ArrowLeftRight,
 } from "lucide-react";
 import { useCompanyLogo } from "@/lib/use-company-logo";
 
@@ -78,6 +79,12 @@ const links = [
     label: "Inventory",
     icon: Boxes,
     permission: "inventory.view_rawmaterial",
+  },
+  {
+    href: "/dashboard/transfers",
+    label: "Transfers",
+    icon: ArrowLeftRight,
+    permission: "transfers.view_transfer",
   },
   {
     href: "/dashboard/recipes",
