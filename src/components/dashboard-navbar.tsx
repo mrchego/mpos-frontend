@@ -17,6 +17,7 @@ import { resolveMediaUrl } from "@/lib/media";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { CompanyClock } from "./company-clock";
 import { BranchSwitcher } from "@/components/branch-switcher";
+import { NotificationBell } from "./notification-bell";
 
 export function DashboardNavbar() {
   const { user, logout } = useAuth();
@@ -45,6 +46,7 @@ export function DashboardNavbar() {
 
       {/* Right side never shrinks, so the theme toggle and avatar are always reachable. */}
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <NotificationBell />
         <ModeToggle />
         <DropdownMenu>
           <DropdownMenuTrigger

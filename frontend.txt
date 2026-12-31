@@ -3885,7 +3885,42 @@ export function BusinessProfileForm() {
     </section>
   );
 }
- ->app-sidebar.tsx -> // components/app-sidebar.tsx
+ -> notification-bell.tsx-> "use client";
+
+import Link from "next/link";
+import { useQuery } from "@apollo/client/react";
+import { Bell } from "lucide-react";
+
+import { NOTIFICATIONS_QUERY } from "@/app/dashboard/notifications/query";
+import type { NotificationsData } from "@/app/dashboard/notifications/type";
+import { useAuth } from "@/components/auth-provider";
+import { toDocument } from "@/lib/apollo/documents";
+
+const DOC = toDocument(NOTIFICATIONS_QUERY);
+
+export function NotificationBell() {
+  const { hasPermission } = useAuth();
+  const canView = hasPermission("notifications.view_notification");
+  const { data } = useQuery<NotificationsData>(DOC, {
+    variables: { limit: 1, offset: 0 },
+    skip: !canView,
+    pollInterval: 60_000,
+  });
+  if (!canView) return null;
+  const unread = data?.notifications.unreadCount ?? 0;
+
+  return (
+    <Link href="/dashboard/notifications" aria-label={`Notifications, ${unread} unread`} className="relative p-2">
+      <Bell className="size-5" />
+      {unread > 0 && (
+        <span className="absolute right-0 top-0 rounded-full bg-destructive px-1 text-[10px] text-white">
+          {unread > 99 ? "99+" : unread}
+        </span>
+      )}
+    </Link>
+  );
+}
+->app-sidebar.tsx -> // components/app-sidebar.tsx
 "use client";
 
 import Link from "next/link";
@@ -3920,7 +3955,7 @@ import {
   Shield,
   LogOut,
   ChevronsUpDown,
-  Tablet, UserCheck,Boxes,ChefHat,Receipt,BarChart3,
+  Tablet, UserCheck,Boxes,ChefHat,Receipt,BarChart3,MessageSquare, Tags, Bell
 } from "lucide-react";
 import { useCompanyLogo } from "@/lib/use-company-logo";
 
@@ -3950,6 +3985,7 @@ const links = [
     icon: Package,
     permission: "products.view_product",
   },
+  { href: "/dashboard/products/categories", label: "Categories", icon: Tags, permission: "products.view_product" },
   { href: "/dashboard/sales", label: "Sales", icon: Receipt, permission: "sales.view_sales" },
   { href: "/dashboard/accounting", label: "Accounting", icon: Receipt, permission: "accounting.view_expense" },
   { href: "/dashboard/reports", label: "Reports", icon: BarChart3,
@@ -3966,6 +4002,9 @@ const links = [
     icon: Shield,
     founderOnly: true,
   },
+  { href: "/dashboard/communication", label: "Messages", icon: MessageSquare,
+  anyOf: ["communication.view_messages", "communication.send_sms"] },
+  { href: "/dashboard/notifications", label: "Notifications", icon: Bell, permission: "notifications.view_notification" },
   { href: "/dashboard/pos/waitstaff", label: "Waitstaff", icon: UserCheck, permission: "pos.manage_waitstaff" },
   { href: "/dashboard/pos/devices",   label: "POS devices", icon: Tablet,    permission: "pos.manage_devices" },
 ];
@@ -5155,6 +5194,7 @@ import { resolveMediaUrl } from "@/lib/media";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { CompanyClock } from "./company-clock";
 import { BranchSwitcher } from "@/components/branch-switcher";
+import { NotificationBell } from "./notification-bell";
 
 export function DashboardNavbar() {
   const { user, logout } = useAuth();
@@ -5183,6 +5223,7 @@ export function DashboardNavbar() {
 
       {/* Right side never shrinks, so the theme toggle and avatar are always reachable. */}
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+      <NotificationBell /> 
         <ModeToggle />
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -13409,7 +13450,343 @@ export type StockReport = {
   lowStock: { name: string; unit: string; onHand: string; reorderLevel: string }[];
 };
 export type DateRange = { preset: string } | { dateFrom: string; dateTo: string };
- ->users ->bulk-action-button.tsx -> "use client";
+ -> communication -> types.ts ->export type Message = {
+  id: string; phone: string; recipient: string; body: string;
+  status: "queued" | "sending" | "sent" | "failed"; error: string; createdAt: string;
+};
+export type Template = { id: string; name: string; body: string };
+export type Payload = { success: boolean; recipients?: number; errors: { message: string }[] | null };
+ ->query.ts ->export const MESSAGES_QUERY = `query Messages($offset: Int!) {
+  messages(limit: 20, offset: $offset) {
+    totalCount items { id phone recipient body status error createdAt } } }`;
+
+export const TEMPLATES_QUERY = `query MessageTemplates { messageTemplates { id name body } }`;
+
+export const SEND_SMS = `mutation SendSms($input: SendSmsInput!) {
+  sendSms(input: $input) { success recipients errors { message field } } }`;
+
+export const SAVE_TEMPLATE = `mutation SaveMessageTemplate($input: TemplateInput!) {
+  saveMessageTemplate(input: $input) { success errors { message field } } }`;
+ -> page.tsx -> "use client";
+
+import { useState } from "react";
+import { toast } from "react-toastify";
+
+import { useAuth } from "@/components/auth-provider";
+import { useConfirm } from "@/components/confirm-provider";
+import { RequireAuth } from "@/components/require-auth";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { gqlFetch, toGraphQLError } from "@/lib/graphql-client";
+import { toDocument } from "@/lib/apollo/documents";
+import { useCompanyTime } from "@/lib/use-company-time";
+import { useQuery } from "@apollo/client/react";
+
+import { MESSAGES_QUERY, SAVE_TEMPLATE, SEND_SMS, TEMPLATES_QUERY } from "./query";
+import type { Message, Payload, Template } from "./type";
+
+const MESSAGES_DOC = toDocument(MESSAGES_QUERY);
+const TEMPLATES_DOC = toDocument(TEMPLATES_QUERY);
+const PAGE = 20;
+const BOX = "w-full min-w-0 rounded-md border bg-background p-2 text-sm";
+
+export default function CommunicationPage() {
+  return (
+    <RequireAuth>
+      <Communication />
+    </RequireAuth>
+  );
+}
+
+function Communication() {
+  const { hasPermission } = useAuth();
+  const canView = hasPermission("communication.view_messages");
+  const canSend = hasPermission("communication.send_sms");
+  const canManage = hasPermission("communication.manage_template");
+  if (!canView && !canSend) return <p className="p-4">You don’t have permission to view messages.</p>;
+
+  return (
+    <div className="space-y-4 p-4">
+      <h1 className="text-2xl font-semibold">Messages</h1>
+      <Tabs defaultValue={canSend ? "send" : "history"}>
+        <TabsList>
+          {canSend && <TabsTrigger value="send">Send</TabsTrigger>}
+          {canView && <TabsTrigger value="history">History</TabsTrigger>}
+          {canView && <TabsTrigger value="templates">Templates</TabsTrigger>}
+        </TabsList>
+        {canSend && <TabsContent value="send"><Send canView={canView} /></TabsContent>}
+        {canView && <TabsContent value="history"><History /></TabsContent>}
+        {canView && <TabsContent value="templates"><Templates canManage={canManage} /></TabsContent>}
+      </Tabs>
+    </div>
+  );
+}
+
+/** Runs a mutation and shows the server's message. */
+async function run(query: string, field: string, input: object, done: (p: Payload) => string) {
+  try {
+    const data = await gqlFetch<Record<string, Payload>>(query, { input });
+    if (data[field].success) {
+      toast.success(done(data[field]));
+      return true;
+    }
+    toast.error(data[field].errors?.[0]?.message ?? "Failed");
+  } catch (e) {
+    toast.error(toGraphQLError(e).message);
+  }
+  return false;
+}
+
+function Send({ canView }: { canView: boolean }) {
+  const { data } = useQuery<{ messageTemplates: Template[] }>(TEMPLATES_DOC, { skip: !canView });
+  const [audience, setAudience] = useState("number");
+  const [phone, setPhone] = useState("");
+  const [body, setBody] = useState("");
+  // Stays the same until a send succeeds, so a double tap or retry cannot send twice.
+  const [batchId, setBatchId] = useState(() => crypto.randomUUID());
+  const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (audience !== "number" && !(await confirm({
+      description: "Send this SMS to many customers? Each one costs money.", confirmLabel: "Send",
+    }))) return;
+    setBusy(true);
+    const ok = await run(SEND_SMS, "sendSms", { audience, phone, body, batchId },
+      (p) => `Queued ${p.recipients} message${p.recipients === 1 ? "" : "s"}`);
+    setBusy(false);
+    if (ok) {
+      setBody("");
+      setPhone("");
+      setBatchId(crypto.randomUUID());
+    }
+  };
+
+  const edit = (set: (v: string) => void) => (v: string) => {
+    set(v);
+    setBatchId(crypto.randomUUID()); // a changed message is a new send
+  };
+
+  return (
+    <form onSubmit={submit} className="max-w-xl space-y-3">
+      <div className="space-y-1">
+        <Label htmlFor="audience">Send to</Label>
+        <select id="audience" className={BOX} value={audience} onChange={(e) => edit(setAudience)(e.target.value)}>
+          <option value="number">One phone number</option>
+          <option value="owing">Customers who owe money</option>
+          <option value="all">All active customers</option>
+        </select>
+      </div>
+      {audience === "number" && (
+        <div className="space-y-1">
+          <Label htmlFor="phone">Phone number</Label>
+          <Input id="phone" type="tel" required value={phone} onChange={(e) => edit(setPhone)(e.target.value)} />
+        </div>
+      )}
+      {!!data?.messageTemplates.length && (
+        <div className="space-y-1">
+          <Label htmlFor="template">Template</Label>
+          <select id="template" className={BOX} value=""
+            onChange={(e) => edit(setBody)(data.messageTemplates.find((t) => t.id === e.target.value)?.body ?? "")}>
+            <option value="">Choose a template</option>
+            {data.messageTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </div>
+      )}
+      <div className="space-y-1">
+        <Label htmlFor="body">Message</Label>
+        <textarea id="body" className={BOX} rows={5} maxLength={480} required value={body}
+          onChange={(e) => edit(setBody)(e.target.value)} />
+        <p className="text-xs text-muted-foreground">
+          {body.length}/480. {"{name}"} and {"{business}"} are filled in for you. Long messages cost more than one SMS.
+        </p>
+      </div>
+      <Button type="submit" className="w-full sm:w-auto" disabled={busy}>{busy ? "Sending…" : "Send SMS"}</Button>
+    </form>
+  );
+}
+
+function History() {
+  const [offset, setOffset] = useState(0);
+  const { formatDateTime } = useCompanyTime();
+  const { data, error, loading, refetch } = useQuery<{ messages: { items: Message[]; totalCount: number } }>(
+    MESSAGES_DOC, { variables: { offset }, fetchPolicy: "network-only" });
+  if (error) return <p role="alert" className="text-destructive">{toGraphQLError(error).message}</p>;
+  if (!data) return <p className="text-muted-foreground">Loading…</p>;
+  const { items, totalCount } = data.messages;
+
+  return (
+    <div className="space-y-3">
+      <Button variant="outline" size="sm" disabled={loading} onClick={() => refetch()}>Refresh</Button>
+      {!items.length && <p className="text-muted-foreground">No messages yet. Send one from the Send tab.</p>}
+      <ul className="divide-y rounded-lg border empty:hidden">
+        {items.map((m) => (
+          <li key={m.id} className="space-y-1 p-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium">{m.recipient || m.phone}</span>
+              <Badge variant={m.status === "failed" ? "destructive" : "secondary"}>{m.status}</Badge>
+            </div>
+            <p className="break-words">{m.body}</p>
+            <p className="text-xs text-muted-foreground">{m.phone}, {formatDateTime(m.createdAt)}</p>
+            {m.error && <p className="text-xs text-destructive">{m.error}</p>}
+          </li>
+        ))}
+      </ul>
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" disabled={!offset} onClick={() => setOffset(offset - PAGE)}>Newer</Button>
+        <Button variant="outline" disabled={offset + PAGE >= totalCount} onClick={() => setOffset(offset + PAGE)}>Older</Button>
+      </div>
+    </div>
+  );
+}
+
+function Templates({ canManage }: { canManage: boolean }) {
+  const { data, error, refetch } = useQuery<{ messageTemplates: Template[] }>(TEMPLATES_DOC);
+  const empty = { id: "", name: "", body: "" };
+  const [form, setForm] = useState<Template>(empty);
+
+  const save = async (template: Template, isActive: boolean) => {
+    const ok = await run(SAVE_TEMPLATE, "saveMessageTemplate",
+      { templateId: template.id || null, name: template.name, body: template.body, isActive },
+      () => (isActive ? "Saved" : "Removed"));
+    if (ok) {
+      setForm(empty);
+      await refetch();
+    }
+  };
+
+  if (error) return <p role="alert" className="text-destructive">{toGraphQLError(error).message}</p>;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      {canManage && (
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void save(form, true); }}>
+          <Input aria-label="Template name" placeholder="Template name" required minLength={2} maxLength={80}
+            value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <textarea aria-label="Template message" placeholder="Hello {name}, …" className={BOX} rows={4} required
+            maxLength={480} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
+          <div className="flex gap-2">
+            <Button type="submit">{form.id ? "Save changes" : "Add template"}</Button>
+            {form.id && <Button type="button" variant="ghost" onClick={() => setForm(empty)}>Cancel</Button>}
+          </div>
+        </form>
+      )}
+      <ul className="space-y-2">
+        {data?.messageTemplates.map((t) => (
+          <li key={t.id} className="space-y-2 rounded-lg border p-3 text-sm">
+            <h2 className="font-medium">{t.name}</h2>
+            <p className="break-words">{t.body}</p>
+            {canManage && (
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => setForm(t)}>Edit</Button>
+                <Button size="sm" variant="ghost" onClick={() => void save(t, false)}>Remove</Button>
+              </div>
+            )}
+          </li>
+        ))}
+        {data && !data.messageTemplates.length && <li className="text-muted-foreground">No templates yet.</li>}
+      </ul>
+    </div>
+  );
+}
+ -> notifications -> page.tsx ->"use client";
+
+// app/dashboard/notifications/page.tsx
+import { useState } from "react";
+import Link from "next/link";
+import { useApolloClient, useQuery } from "@apollo/client/react";
+import { toast } from "sonner";
+
+import { useAuth } from "@/components/auth-provider";
+import { Button } from "@/components/ui/button";
+import { toDocument } from "@/lib/apollo/documents";
+import { gqlFetch, toGraphQLError } from "@/lib/graphql-client";
+
+import { MARK_READ, NOTIFICATIONS_QUERY } from "./query";
+import type { NotificationsData } from "./type";
+
+const DOC = toDocument(NOTIFICATIONS_QUERY);
+const PAGE = 20;
+
+export default function NotificationsPage() {
+  const { hasPermission } = useAuth();
+  const canView = hasPermission("notifications.view_notification");
+  const [offset, setOffset] = useState(0);
+  const client = useApolloClient();
+  const { data, loading, error } = useQuery<NotificationsData>(DOC, {
+    variables: { limit: PAGE, offset },
+    skip: !canView,
+    fetchPolicy: "cache-and-network",
+  });
+
+  if (!canView) return <p>You don’t have permission to view notifications.</p>;
+  const page = data?.notifications;
+
+  const markRead = async (notificationId?: string) => {
+    try {
+      await gqlFetch(MARK_READ, { input: { notificationId } });
+      await client.refetchQueries({ include: [DOC] });
+    } catch (e) {
+      toast.error(toGraphQLError(e).message);
+    }
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold">Notifications</h1>
+        <Button variant="outline" disabled={!page?.unreadCount} onClick={() => markRead()}>Mark all read</Button>
+      </div>
+      {error && <p className="text-destructive">{error.message}</p>}
+      {loading && !page && <p>Loading…</p>}
+      {page?.items.length === 0 && <p className="text-muted-foreground">Nothing needs your attention.</p>}
+      <ul className="space-y-2">
+        {page?.items.map((n) => (
+          <li key={n.id} className={`flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between ${n.isRead ? "opacity-60" : ""}`}>
+            <div className="min-w-0">
+              <Link href={n.href} className="font-medium hover:underline" onClick={() => markRead(n.id)}>{n.title}</Link>
+              <p className="break-words text-sm text-muted-foreground">{n.body}</p>
+            </div>
+            {!n.isRead && <Button size="sm" variant="ghost" onClick={() => markRead(n.id)}>Mark read</Button>}
+          </li>
+        ))}
+      </ul>
+      {!!page && page.totalCount > PAGE && (
+        <div className="flex justify-between">
+          <Button variant="outline" disabled={offset === 0} onClick={() => setOffset(offset - PAGE)}>Previous</Button>
+          <Button variant="outline" disabled={offset + PAGE >= page.totalCount} onClick={() => setOffset(offset + PAGE)}>Next</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+-> query.ts -> export const NOTIFICATIONS_QUERY = `query Notifications($limit: Int, $offset: Int!) {
+  notifications(limit: $limit, offset: $offset) {
+    totalCount unreadCount
+    items { id title body href isRead createdAt }
+  }
+}`;
+
+export const MARK_READ = `mutation MarkNotificationsRead($input: MarkReadInput!) {
+  markNotificationsRead(input: $input) { success errors { message } }
+}`;
+ -> type.ts -> export type Notification = {
+  id: string;
+  title: string;
+  body: string;
+  href: string;
+  isRead: boolean;
+  createdAt: string;
+};
+
+export type NotificationsData = {
+  notifications: { totalCount: number; unreadCount: number; items: Notification[] };
+};
+  ->users ->bulk-action-button.tsx -> "use client";
 
 import { Button } from "@/components/ui/button";
 import type { LucideIcon } from "lucide-react";
@@ -20003,7 +20380,221 @@ export default function RoleDetailPage() {
       />
     </div>
   );
-}-> products -> bulk-action-button.tsx -> "use client";
+}-> products -> categories ->assign-products.tsx -> "use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { gqlFetch } from "@/lib/graphql-client";
+import { runMutation } from "../../customers/run-mutation";
+import { ASSIGN_CATEGORY } from "./mutation";
+import { CATEGORY_PRODUCTS } from "./query";
+import type { Category, CategoryProduct } from "./types";
+
+type Page = { totalCount: number; items: CategoryProduct[] };
+
+export function AssignProducts({ categories, onChanged }: { categories: Category[]; onChanged: () => Promise<void> }) {
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState<Page | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [target, setTarget] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const data = await gqlFetch<{ products: Page }>(CATEGORY_PRODUCTS, { search: search || null }, { fetchPolicy: "network-only" });
+      setPage(data.products);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [search]);
+
+  useEffect(() => {
+    setSelected([]); // never act on rows that are no longer visible
+    const timer = setTimeout(() => void load(), 300);
+    return () => clearTimeout(timer);
+  }, [load]);
+
+  async function assign() {
+    setBusy(true);
+    const message = await runMutation(ASSIGN_CATEGORY,
+      { input: { productIds: selected, categoryId: target || null } }, "Products updated");
+    setError(message);
+    if (!message) {
+      setSelected([]);
+      await Promise.all([load(), onChanged()]);
+    }
+    setBusy(false);
+  }
+
+  return (
+    <section className="space-y-3">
+      <h2 className="font-semibold">Sort products into categories</h2>
+      <Input aria-label="Search products" placeholder="Search by name or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <select aria-label="Move to" value={target} onChange={(e) => setTarget(e.target.value)}
+          className="h-9 w-full rounded-md border bg-background px-3 text-sm">
+          <option value="">No category</option>
+          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <Button disabled={busy || !selected.length} onClick={() => void assign()}>Move {selected.length || ""} selected</Button>
+      </div>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {page && !page.items.length && <p className="text-sm text-muted-foreground">No products match.</p>}
+      <ul className="max-h-96 divide-y overflow-y-auto rounded-lg border empty:hidden">
+        {page?.items.map((p) => (
+          <li key={p.id}>
+            <label className="flex cursor-pointer items-center gap-3 p-3">
+              <input type="checkbox" className="size-4" checked={selected.includes(p.id)}
+                onChange={(e) => setSelected((s) => e.target.checked ? [...s, p.id] : s.filter((id) => id !== p.id))} />
+              <span className="min-w-0 flex-1 break-words">{p.name} <span className="text-sm text-muted-foreground">({p.sku})</span></span>
+              <span className="text-sm text-muted-foreground">{p.categoryName ?? "None"}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      {page && page.totalCount > page.items.length && (
+        <p className="text-sm text-muted-foreground">Showing {page.items.length} of {page.totalCount}. Search to find the rest.</p>
+      )}
+    </section>
+  );
+}
+ -> category-list -> "use client";
+
+import { useState } from "react";
+import { useAuth } from "@/components/auth-provider";
+import { useConfirm } from "@/components/confirm-provider";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { runMutation } from "../../customers/run-mutation";
+import { CREATE_CATEGORY, DELETE_CATEGORY, UPDATE_CATEGORY } from "./mutation";
+import type { Category } from "./types";
+
+export function CategoryList({ categories, onChanged }: { categories: Category[]; onChanged: () => Promise<void> }) {
+  const canManage = useAuth().hasPermission("products.manage_category");
+  const confirm = useConfirm();
+  const [name, setName] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function act(query: string, input: Record<string, unknown>, done: string) {
+    setBusy(true);
+    const message = await runMutation(query, { input }, done);
+    setError(message);
+    if (!message) {
+      setName("");
+      setEditing(null);
+      await onChanged();
+    }
+    setBusy(false);
+  }
+
+  return (
+    <section className="space-y-3">
+      {canManage && (
+        <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => {
+          e.preventDefault();
+          void (editing
+            ? act(UPDATE_CATEGORY, { categoryId: editing, name }, "Category renamed")
+            : act(CREATE_CATEGORY, { name }, "Category added"));
+        }}>
+          <Input aria-label="Category name" placeholder="Category name, e.g. Hot drinks" value={name}
+            maxLength={80} required onChange={(e) => setName(e.target.value)} />
+          <Button type="submit" disabled={busy}>{editing ? "Save name" : "Add category"}</Button>
+          {editing && <Button type="button" variant="outline" onClick={() => { setEditing(null); setName(""); }}>Cancel</Button>}
+        </form>
+      )}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {!categories.length && <p className="text-sm text-muted-foreground">No categories yet.</p>}
+      <ul className="divide-y rounded-lg border empty:hidden">
+        {categories.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+            <div className="min-w-0">
+              <p className="break-words font-medium">{c.name}</p>
+              <p className="text-sm text-muted-foreground">{c.productCount} {c.productCount === 1 ? "product" : "products"}</p>
+            </div>
+            {canManage && (
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => { setEditing(c.id); setName(c.name); }}>Rename</Button>
+                <Button size="sm" variant="destructive" disabled={busy} onClick={async () => {
+                  if (await confirm({ description: `Delete ${c.name}?`, confirmLabel: "Delete", destructive: true }))
+                    await act(DELETE_CATEGORY, { categoryId: c.id }, "Category deleted");
+                }}>Delete</Button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+-> mutation.ts -> const RESULT = `success errors { message }`;
+export const CREATE_CATEGORY = `mutation CreateProductCategory($input: CreateProductCategoryInput!) {
+  r: createProductCategory(input: $input) { ${RESULT} } }`;
+export const UPDATE_CATEGORY = `mutation UpdateProductCategory($input: UpdateProductCategoryInput!) {
+  r: updateProductCategory(input: $input) { ${RESULT} } }`;
+export const DELETE_CATEGORY = `mutation DeleteProductCategory($input: ProductCategoryIdInput!) {
+  r: deleteProductCategory(input: $input) { ${RESULT} } }`;
+export const ASSIGN_CATEGORY = `mutation AssignProductCategory($input: AssignProductCategoryInput!) {
+  r: assignProductCategory(input: $input) { ${RESULT} } }`;
+-> page.tsx -> "use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
+import { useBranch } from "@/components/branch-provider";
+import { RequireAuth } from "@/components/require-auth";
+import { gqlFetch } from "@/lib/graphql-client";
+import { AssignProducts } from "./assign-products";
+import { CategoryList } from "./category-list";
+import { PRODUCT_CATEGORIES } from "./query";
+import type { Category } from "./types";
+
+export default function CategoriesPage() {
+  return <RequireAuth><Categories /></RequireAuth>;
+}
+
+function Categories() {
+  const { hasPermission } = useAuth();
+  const { activeBranch } = useBranch();
+  const canView = hasPermission("products.view_product");
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    if (!canView) return;
+    try {
+      const data = await gqlFetch<{ productCategories: Category[] }>(PRODUCT_CATEGORIES, {}, { fetchPolicy: "network-only" });
+      setCategories(data.productCategories);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [canView, activeBranch?.id]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  if (!canView) return <p className="p-4">You don’t have permission to view products.</p>;
+  return (
+    <div className="space-y-4 p-4">
+      <h1 className="text-2xl font-semibold">Product categories</h1>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {/* key: a branch switch resets selections and search */}
+      <div key={activeBranch?.id} className="grid items-start gap-6 lg:grid-cols-2">
+        <CategoryList categories={categories} onChanged={load} />
+        {hasPermission("products.change_product") && <AssignProducts categories={categories} onChanged={load} />}
+      </div>
+    </div>
+  );
+}
+-> query.ts -> export const PRODUCT_CATEGORIES = `query ProductCategories {
+  productCategories { id name productCount } }`;
+export const CATEGORY_PRODUCTS = `query CategoryProducts($search: String) {
+  products(search: $search, limit: 50) { totalCount items { id name sku categoryName } } }`;
+-> types.ts -> export type Category = { id: string; name: string; productCount: number };
+export type CategoryProduct = { id: string; name: string; sku: string; categoryName: string | null };
+ ->bulk-action-button.tsx -> "use client";
 
 import { Button } from "@/components/ui/button";
 import type { LucideIcon } from "lucide-react";

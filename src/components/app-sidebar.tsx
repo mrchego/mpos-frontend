@@ -41,7 +41,9 @@ import {
   Receipt,
   Contact,
   BarChart3,
-
+  MessageSquare,
+  Tags,
+  Bell,
 } from "lucide-react";
 import { useCompanyLogo } from "@/lib/use-company-logo";
 
@@ -53,12 +55,22 @@ const links = [
     icon: Users,
     founderOnly: true,
   },
-  { href: "/dashboard/reports", label: "Reports", icon: BarChart3,
-      anyOf: ["reports.view_sales_report", "reports.view_stock_report"] },
+  {
+    href: "/dashboard/reports",
+    label: "Reports",
+    icon: BarChart3,
+    anyOf: ["reports.view_sales_report", "reports.view_stock_report"],
+  },
   {
     href: "/dashboard/products",
     label: "Products",
     icon: Package,
+    permission: "products.view_product",
+  },
+  {
+    href: "/dashboard/products/categories",
+    label: "Categories",
+    icon: Tags,
     permission: "products.view_product",
   },
   {
@@ -108,6 +120,18 @@ const links = [
     label: "Roles",
     icon: Shield,
     founderOnly: true,
+  },
+  {
+    href: "/dashboard/communication",
+    label: "Messages",
+    icon: MessageSquare,
+    anyOf: ["communication.view_messages", "communication.send_sms"],
+  },
+  {
+    href: "/dashboard/notifications",
+    label: "Notifications",
+    icon: Bell,
+    permission: "notifications.view_notification",
   },
   {
     href: "/dashboard/pos/waitstaff",
