@@ -89,7 +89,7 @@ const SHIFT_FIELDS = `
 `;
 const PAYLOAD = `success errors { message code field } order { ${ORDER_FIELDS} }`;
 
-export const MENU_QUERY = `query PosMenu { posMenu { currency decimals items { id name price portionsLeft } } }`;
+export const MENU_QUERY = `query PosMenu { posMenu { currency decimals items { id name price portionsLeft barcode imageUrl } } }`;
 export const ORDERS_QUERY = `query PosOrders($status: String!) { posOrders(status: $status) { ${ORDER_FIELDS} } }`;
 export const KITCHEN_QUERY = `query PosKitchen { posKitchenOrders { ${ORDER_FIELDS} } }`;
 export const SHIFT_QUERY = `query PosShift { posShift { ${SHIFT_FIELDS} } }`;
@@ -112,7 +112,7 @@ export const METHODS = [
 ] as const;
 export type Method = (typeof METHODS)[number]["value"];
 
-export type MenuItem = { id: string; name: string; price: string; portionsLeft: number | null };
+export type MenuItem = { id: string; name: string; price: string; portionsLeft: number | null; barcode: string; imageUrl: string | null };
 export type Menu = { currency: string; decimals: number; items: MenuItem[] };
 export type LineStatus = "new" | "preparing" | "ready" | "served" | "cancelled";
 export type OrderLine = {
@@ -3955,7 +3955,20 @@ import {
   Shield,
   LogOut,
   ChevronsUpDown,
-  Tablet, UserCheck,Boxes,ChefHat,Receipt,BarChart3,MessageSquare, Tags, Bell,ArrowLeftRight
+  Tablet,
+  UserCheck,
+  Boxes,
+  ChefHat,
+  ShoppingBag,
+  Receipt,
+  Contact,
+  BarChart3,
+  MessageSquare,
+  Tags,
+  Bell,
+  ArrowLeftRight,
+  ClipboardCheck,
+  FileText,
 } from "lucide-react";
 import { useCompanyLogo } from "@/lib/use-company-logo";
 
@@ -3968,18 +3981,10 @@ const links = [
     founderOnly: true,
   },
   {
-     href: "/dashboard/inventory",
-     label: "Inventory",
-     icon: Boxes,
-     permission: "inventory.view_rawmaterial",
-   },
-   { href: "/dashboard/transfers", label: "Transfers", icon: ArrowLeftRight,
-   permission: "transfers.view_transfer" },
-   {
-    href: "/dashboard/recipes",
-    label: "Recipes",
-    icon: ChefHat,
-    permission: "recipes.view_recipe",
+    href: "/dashboard/reports",
+    label: "Reports",
+    icon: BarChart3,
+    anyOf: ["reports.view_sales_report", "reports.view_stock_report"],
   },
   {
     href: "/dashboard/products",
@@ -3987,11 +3992,57 @@ const links = [
     icon: Package,
     permission: "products.view_product",
   },
-  { href: "/dashboard/products/categories", label: "Categories", icon: Tags, permission: "products.view_product" },
-  { href: "/dashboard/sales", label: "Sales", icon: Receipt, permission: "sales.view_sales" },
-  { href: "/dashboard/accounting", label: "Accounting", icon: Receipt, permission: "accounting.view_expense" },
-  { href: "/dashboard/reports", label: "Reports", icon: BarChart3,
-      anyOf: ["reports.view_sales_report", "reports.view_stock_report"] },
+  {
+    href: "/dashboard/products/categories",
+    label: "Categories",
+    icon: Tags,
+    permission: "products.view_product",
+  },
+  {
+    href: "/dashboard/inventory",
+    label: "Inventory",
+    icon: Boxes,
+    permission: "inventory.view_rawmaterial",
+  },
+  {
+    href: "/dashboard/transfers",
+    label: "Transfers",
+    icon: ArrowLeftRight,
+    permission: "transfers.view_transfer",
+  },
+  { href: "/dashboard/stocktake", label: "Stock takes", icon: ClipboardCheck, permission: "stocktake.view_stocktake" },
+  {
+    href: "/dashboard/recipes",
+    label: "Recipes",
+    icon: ChefHat,
+    permission: "recipes.view_recipe",
+  },
+  {
+    href: "/dashboard/purchases",
+    label: "Purchases",
+    icon: ShoppingBag,
+    permission: "purchases.view_purchase",
+  },
+  {
+    href: "/dashboard/sales",
+    label: "Sales",
+    icon: Receipt,
+    permission: "sales.view_sales",
+  },
+  {
+    href: "/dashboard/customers",
+    label: "Customers",
+    icon: Contact,
+    permission: "customers.view_customer",
+  },
+  { href: "/dashboard/invoices", label: "Invoices", icon: FileText,
+  anyOf: ["invoicing.view_invoice", "invoicing.add_invoice"] },
+  {
+    href: "/dashboard/accounting",
+    label: "Accounting",
+    icon: Receipt,
+    permission: "accounting.view_expense",
+  },
   {
     href: "/dashboard/staff",
     label: "Staff",
@@ -4004,11 +4055,30 @@ const links = [
     icon: Shield,
     founderOnly: true,
   },
-  { href: "/dashboard/communication", label: "Messages", icon: MessageSquare,
-  anyOf: ["communication.view_messages", "communication.send_sms"] },
-  { href: "/dashboard/notifications", label: "Notifications", icon: Bell, permission: "notifications.view_notification" },
-  { href: "/dashboard/pos/waitstaff", label: "Waitstaff", icon: UserCheck, permission: "pos.manage_waitstaff" },
-  { href: "/dashboard/pos/devices",   label: "POS devices", icon: Tablet,    permission: "pos.manage_devices" },
+  {
+    href: "/dashboard/communication",
+    label: "Messages",
+    icon: MessageSquare,
+    anyOf: ["communication.view_messages", "communication.send_sms"],
+  },
+  {
+    href: "/dashboard/notifications",
+    label: "Notifications",
+    icon: Bell,
+    permission: "notifications.view_notification",
+  },
+  {
+    href: "/dashboard/pos/waitstaff",
+    label: "Waitstaff",
+    icon: UserCheck,
+    permission: "pos.manage_waitstaff",
+  },
+  {
+    href: "/dashboard/pos/devices",
+    label: "POS devices",
+    icon: Tablet,
+    permission: "pos.manage_devices",
+  },
 ];
 
 export function AppSidebar() {
@@ -4121,7 +4191,6 @@ export function AppSidebar() {
     </Sidebar>
   );
 }
-
 -> appearance-editor.tsx -> "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -7124,8 +7193,7 @@ export default function MyOrdersPage() {
 function isReady(o: Order) {
   return o.lines.some((l) => l.status === "ready");
 }
--> -> sell -> page.tsx ->// app/pos/(app)/sell/page.tsx
-"use client";
+-> -> sell -> page.tsx ->"use client";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -7137,6 +7205,7 @@ import { useMenu, useSalesAction } from "@/components/pos/use-sales";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { resolveMediaUrl } from "@/lib/media";
 import { ADD_LINES, CREATE_ORDER, KINDS, requestId, type MenuItem } from "@/lib/pos/sales";
 
 export default function SellPage() {
@@ -7164,7 +7233,8 @@ function Sell() {
   const chosen = items.filter((i) => cart[i.id]);
   const count = chosen.reduce((n, i) => n + cart[i.id], 0);
   const total = chosen.reduce((n, i) => n + Number(i.price) * cart[i.id], 0); // preview; server prices it
-  const shown = items.filter((i) => i.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const term = search.trim().toLowerCase();
+  const shown = items.filter((i) => i.name.toLowerCase().includes(term) || i.barcode.toLowerCase() === term);
 
   const change = (item: MenuItem, by: number) => {
     retry.current = null;
@@ -7173,6 +7243,17 @@ function Sell() {
       if (!next[item.id]) delete next[item.id];
       return next;
     });
+  };
+
+  // A USB or Bluetooth scanner types the code and presses Enter.
+  const scan = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return;
+    const code = e.currentTarget.value.trim().toLowerCase();
+    const item = items.find((i) => i.barcode && i.barcode.toLowerCase() === code);
+    if (!item) return;
+    if (item.portionsLeft === 0) toast.error(`${item.name} is sold out.`);
+    else change(item, 1);
+    setSearch("");
   };
 
   const send = async () => {
@@ -7239,7 +7320,7 @@ function Sell() {
   return (
     <div className="grid gap-4 pb-20 lg:grid-cols-[1fr_22rem] lg:pb-0">
       <section className="space-y-3">
-        <Input className="h-12" type="search" placeholder="Search the menu" aria-label="Search the menu" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input className="h-12" type="search" placeholder="Search the menu" aria-label="Search the menu" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={scan} />
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {!menu && !error && <p className="py-8 text-center text-muted-foreground">Loading the menu…</p>}
         {menu && shown.length === 0 && <p className="py-8 text-center text-muted-foreground">No items match. Add products in the back office.</p>}
@@ -7249,6 +7330,10 @@ function Sell() {
               key={i.id} type="button" disabled={i.portionsLeft === 0} onClick={() => change(i, 1)}
               className="relative flex min-h-24 flex-col justify-between rounded-xl border p-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
             >
+              {i.imageUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={resolveMediaUrl(i.imageUrl)} alt="" loading="lazy" className="mb-2 aspect-[4/3] w-full rounded-md object-cover" />
+              )}
               <span className="font-medium leading-tight">{i.name}</span>
               <span className="text-sm">{money(i.price)}</span>
               {i.portionsLeft !== null && i.portionsLeft <= 5 && (
@@ -7278,6 +7363,7 @@ function Sell() {
     </div>
   );
 }
+
 -> shift -> page.tsx -> // app/pos/(app)/shift/page.tsx
 "use client";
 
@@ -13985,7 +14071,854 @@ function TransfersContent() {
     </div>
   );
 }
- ->users ->bulk-action-button.tsx -> "use client";
+-> stocktake -> [stocktakeId] ->countline.tsx-> import { Input } from "@/components/ui/input";
+import { formatQuantity, quantityInputValue } from "@/lib/quantity";
+import { useCompanyMoney } from "@/lib/use-company-money";
+import type { StockTakeLine } from "../type";
+
+export function CountLine({ line, draft, editable, reveal, onChange }: {
+  line: StockTakeLine;
+  draft: string | undefined;
+  editable: boolean;
+  reveal: boolean;
+  onChange: (value: string) => void;
+}) {
+  const { formatMoney } = useCompanyMoney();
+  const variance = line.variance === null ? null : Number(line.variance);
+  // A saved variance is out of date the moment the count is edited.
+  const showVariance = reveal && draft === undefined && variance !== null;
+
+  return (
+    <li className="grid grid-cols-[1fr_8rem] items-center gap-x-3 gap-y-1 p-3 text-sm sm:grid-cols-[1fr_8rem_16rem]">
+      <div className="min-w-0">
+        <p className="truncate font-medium">{line.name}</p>
+        <p className="text-muted-foreground">{line.code}</p>
+      </div>
+      {editable ? (
+        <Input type="number" inputMode="decimal" min="0" step="0.001"
+          aria-label={`Counted ${line.name} in ${line.unit}`} placeholder={line.unit}
+          value={draft ?? quantityInputValue(line.countedQuantity)}
+          onChange={(e) => onChange(e.target.value)} />
+      ) : (
+        <p className="text-right tabular-nums">{formatQuantity(line.countedQuantity, line.unit)}</p>
+      )}
+      {showVariance && (
+        <p className={`col-span-2 tabular-nums sm:col-span-1 sm:text-right ${variance < 0 ? "text-destructive" : "text-muted-foreground"}`}>
+          Expected {formatQuantity(line.expectedQuantity, line.unit)}.{" "}
+          {variance === 0
+            ? "Matches"
+            : `${variance < 0 ? "Short" : "Over"} ${formatQuantity(Math.abs(variance), line.unit)} (${formatMoney(Math.abs(Number(line.varianceValue)))})`}
+        </p>
+      )}
+    </li>
+  );
+}
+-> page.tsx->  "use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "react-toastify";
+import { useAuth } from "@/components/auth-provider";
+import { RequireAuth } from "@/components/require-auth";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { gqlFetch } from "@/lib/graphql-client";
+import { CANCEL_STOCK_TAKE_MUTATION, POST_STOCK_TAKE_MUTATION, SAVE_STOCK_COUNTS_MUTATION } from "../mutation";
+import { STOCK_TAKE_QUERY } from "../query";
+import { STATUS_LABEL, type StockTake, type StockTakeResult } from "../type";
+import { CountLine } from "./count-line";
+
+export default function StockTakePage() {
+  return (
+    <RequireAuth>
+      <CountSheet />
+    </RequireAuth>
+  );
+}
+
+function CountSheet() {
+  const { stockTakeId } = useParams<{ stockTakeId: string }>();
+  const { hasPermission } = useAuth();
+  const canView = hasPermission("stocktake.view_stocktake");
+  const canCount = hasPermission("stocktake.add_stocktake");
+  const canPost = hasPermission("stocktake.post_stocktake");
+  const [take, setTake] = useState<StockTake | null | undefined>(undefined);
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    if (!canView) return;
+    gqlFetch<{ stockTake: StockTake | null }>(STOCK_TAKE_QUERY, { id: stockTakeId })
+      .then((d) => setTake(d.stockTake))
+      .catch((e: Error) => setError(e.message));
+  }, [canView, stockTakeId]);
+
+  useEffect(load, [load]);
+
+  async function run(mutation: string, input: object, done: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const { r } = await gqlFetch<StockTakeResult>(mutation, { input });
+      if (!r.success) return setError(r.errors?.[0]?.message ?? "That did not save.");
+      toast.success(done);
+      setEdits({});
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!canView) {
+    return <p className="p-8 text-sm text-muted-foreground">You don&apos;t have permission to view stock takes.</p>;
+  }
+  if (take === null) return <p className="p-8 text-sm">Stock take not found in this branch.</p>;
+  if (!take) return <p className="p-8 text-sm text-muted-foreground">{error || "Loading…"}</p>;
+
+  const open = take.status === "draft";
+  const dirty = Object.keys(edits).length;
+  const counted = take.lines.filter((l) => l.countedQuantity !== null).length;
+  const term = search.trim().toLowerCase();
+  const lines = take.lines.filter((l) => `${l.name} ${l.code}`.toLowerCase().includes(term));
+
+  const save = () =>
+    run(SAVE_STOCK_COUNTS_MUTATION, {
+      stockTakeId,
+      counts: Object.entries(edits).map(([lineId, v]) => ({ lineId, countedQuantity: v === "" ? null : v })),
+    }, "Counts saved");
+
+  const post = () => {
+    const skipped = take.lines.length - counted;
+    if (window.confirm(`Adjust stock from ${counted} counted items? ${skipped} uncounted items stay as they are. This cannot be edited afterwards.`)) {
+      run(POST_STOCK_TAKE_MUTATION, { stockTakeId }, "Stock updated");
+    }
+  };
+
+  const cancel = () => {
+    if (window.confirm("Cancel this count? Stock will not change.")) {
+      run(CANCEL_STOCK_TAKE_MUTATION, { stockTakeId }, "Count cancelled");
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <Link href="/dashboard/stocktake" className="text-sm underline">Back to stock takes</Link>
+      <div>
+        <h1 className="text-xl font-semibold">{take.note || "Stock take"}</h1>
+        <p className="text-sm text-muted-foreground">
+          {STATUS_LABEL[take.status]}, {counted} of {take.lines.length} counted
+        </p>
+      </div>
+      <Input aria-label="Search items" placeholder="Search name or code" value={search}
+        onChange={(e) => setSearch(e.target.value)} />
+
+      <ul className="divide-y rounded-lg border">
+        {lines.map((line) => (
+          <CountLine key={line.id} line={line} draft={edits[line.id]} editable={open && canCount} reveal={canPost}
+            onChange={(value) => setEdits((current) => ({ ...current, [line.id]: value }))} />
+        ))}
+      </ul>
+
+      {open && (
+        <div className="sticky bottom-0 space-y-2 border-t bg-background py-3">
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            {canPost && <Button variant="ghost" disabled={busy} onClick={cancel}>Cancel count</Button>}
+            {canCount && (
+              <Button variant="outline" disabled={busy || dirty === 0} onClick={save}>
+                Save counts{dirty > 0 && ` (${dirty})`}
+              </Button>
+            )}
+            {canPost && (
+              <Button disabled={busy || dirty > 0 || counted === 0} onClick={post}>Post stock take</Button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+-> mutations.ts -> const RESULT = "success stockTakeId errors { message }";
+
+export const START_STOCK_TAKE_MUTATION = `mutation StartStockTake($input: StartStockTakeInput!) {
+  r: startStockTake(input: $input) { ${RESULT} }
+}`;
+
+export const SAVE_STOCK_COUNTS_MUTATION = `mutation SaveStockCounts($input: SaveStockCountsInput!) {
+  r: saveStockCounts(input: $input) { ${RESULT} }
+}`;
+
+export const POST_STOCK_TAKE_MUTATION = `mutation PostStockTake($input: StockTakeIdInput!) {
+  r: postStockTake(input: $input) { ${RESULT} }
+}`;
+
+export const CANCEL_STOCK_TAKE_MUTATION = `mutation CancelStockTake($input: StockTakeIdInput!) {
+  r: cancelStockTake(input: $input) { ${RESULT} }
+}`;
+-> page.tsx -> "use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
+import { RequireAuth } from "@/components/require-auth";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { gqlFetch } from "@/lib/graphql-client";
+import { START_STOCK_TAKE_MUTATION } from "./mutation";
+import { STOCK_TAKES_QUERY } from "./query";
+import { STATUS_LABEL, type StockTakeResult, type StockTakeSummary } from "./type";
+
+type Page = { stockTakes: { items: StockTakeSummary[]; totalCount: number } };
+
+export default function StockTakesPage() {
+  return (
+    <RequireAuth>
+      <StockTakesContent />
+    </RequireAuth>
+  );
+}
+
+function StockTakesContent() {
+  const router = useRouter();
+  const { hasPermission } = useAuth();
+  const canView = hasPermission("stocktake.view_stocktake");
+  const canStart = hasPermission("stocktake.add_stocktake");
+  const [data, setData] = useState<Page["stockTakes"] | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => {
+    if (!canView) return;
+    gqlFetch<Page>(STOCK_TAKES_QUERY, { offset })
+      .then((d) => setData(d.stockTakes))
+      .catch((e: Error) => setError(e.message));
+  }, [canView, offset]);
+
+  useEffect(load, [load]);
+
+  async function start() {
+    setSaving(true);
+    setError("");
+    try {
+      const { r } = await gqlFetch<StockTakeResult>(START_STOCK_TAKE_MUTATION, { input: { note } });
+      if (!r.success) return setError(r.errors?.[0]?.message ?? "The count did not start.");
+      router.push(`/dashboard/stocktake/${r.stockTakeId}`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!canView) {
+    return <p className="p-8 text-sm text-muted-foreground">You don&apos;t have permission to view stock takes.</p>;
+  }
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-semibold">Stock takes</h1>
+
+      {canStart && (
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input aria-label="Note" placeholder="Note, e.g. month end (optional)" value={note}
+            onChange={(e) => setNote(e.target.value)} />
+          <Button disabled={saving} onClick={start}>{saving ? "Starting…" : "Start count"}</Button>
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {data && data.items.length === 0 && (
+        <p className="text-sm text-muted-foreground">No stock takes for this branch yet.</p>
+      )}
+
+      <ul className="space-y-3">
+        {data?.items.map((t) => (
+          <li key={t.id}>
+            <Link href={`/dashboard/stocktake/${t.id}`}
+              className="flex flex-col gap-1 rounded-lg border p-4 text-sm hover:bg-muted/40 sm:flex-row sm:items-center sm:justify-between">
+              <span className="font-medium">{t.note || new Date(t.createdAt).toLocaleDateString()}</span>
+              <span className="text-muted-foreground">
+                {STATUS_LABEL[t.status]}, {t.countedCount} of {t.lineCount} counted,{" "}
+                {new Date(t.createdAt).toLocaleString()}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+
+      <div className="flex gap-2">
+        <Button variant="outline" disabled={offset === 0} onClick={() => setOffset(offset - 20)}>Newer</Button>
+        <Button variant="outline" disabled={!data || offset + 20 >= data.totalCount}
+          onClick={() => setOffset(offset + 20)}>Older</Button>
+      </div>
+    </div>
+  );
+}
+-> query.ts -> export const STOCK_TAKES_QUERY = `query StockTakes($offset: Int!) {
+  stockTakes(limit: 20, offset: $offset) {
+    totalCount
+    items { id status note createdAt lineCount countedCount }
+  }
+}`;
+
+export const STOCK_TAKE_QUERY = `query StockTake($id: ID!) {
+  stockTake(id: $id) {
+    id status note createdAt postedAt
+    lines { id name code unit countedQuantity expectedQuantity variance varianceValue }
+  }
+}`;
+ -> type.ts -> export type StockTakeStatus = "draft" | "posted" | "cancelled";
+
+export type StockTakeSummary = {
+  id: string;
+  status: StockTakeStatus;
+  note: string;
+  createdAt: string;
+  lineCount: number;
+  countedCount: number;
+};
+
+export type StockTakeLine = {
+  id: string;
+  name: string;
+  code: string;
+  unit: string;
+  countedQuantity: string | null;
+  expectedQuantity: string | null;
+  variance: string | null;
+  varianceValue: string | null;
+};
+
+export type StockTake = {
+  id: string;
+  status: StockTakeStatus;
+  note: string;
+  createdAt: string;
+  postedAt: string | null;
+  lines: StockTakeLine[];
+};
+
+export type StockTakeResult = {
+  r: { success: boolean; stockTakeId?: string; errors?: { message: string }[] };
+};
+
+export const STATUS_LABEL: Record<StockTakeStatus, string> = {
+  draft: "Counting",
+  posted: "Posted",
+  cancelled: "Cancelled",
+};
+ -> invoices-> [invoiceId] -> invoice-actions.tsx -> "use client";
+
+import { useState } from "react";
+import { toast } from "react-toastify";
+import { useAuth } from "@/components/auth-provider";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { gqlFetch } from "@/lib/graphql-client";
+import { requestId } from "@/lib/pos/sales";
+import { useCompanyMoney } from "@/lib/use-company-money";
+import {
+  CREDIT_NOTE_MUTATION, DISCARD_INVOICE_MUTATION, ISSUE_INVOICE_MUTATION, VOID_INVOICE_MUTATION,
+} from "../mutation";
+import type { Invoice, InvoicingResult } from "../type";
+
+export function InvoiceActions({ invoice, onChanged, onDiscarded }: {
+  invoice: Invoice; onChanged: () => void; onDiscarded: () => void;
+}) {
+  const { hasPermission } = useAuth();
+  const { step } = useCompanyMoney();
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [voidReason, setVoidReason] = useState("");
+  const [key, setKey] = useState(() => requestId());
+  const [confirming, setConfirming] = useState<"issue" | "discard" | "void" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const draft = invoice.status === "draft";
+  const issued = invoice.status === "issued";
+  const left = Number(invoice.total) - Number(invoice.credited);
+
+  async function run(mutation: string, variables: object, done: string, after: () => void) {
+    setBusy(true);
+    setError("");
+    try {
+      const { r } = await gqlFetch<InvoicingResult>(mutation, variables);
+      if (!r.success) return setError(r.errors?.[0]?.message ?? "That did not work.");
+      toast.success(done);
+      setConfirming(null);
+      after();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const id = { invoiceId: invoice.id };
+
+  return (
+    <div className="space-y-4 print:hidden">
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+
+      {draft && (
+        <div className="flex flex-col gap-2 sm:flex-row">
+          {hasPermission("invoicing.issue_invoice") && hasPermission("customers.give_credit") && (
+            <Button disabled={busy} onClick={() => confirming === "issue"
+              ? run(ISSUE_INVOICE_MUTATION, id, "Invoice issued", onChanged) : setConfirming("issue")}>
+              {confirming === "issue" ? "Confirm: add to their account" : "Issue invoice"}
+            </Button>
+          )}
+          {hasPermission("invoicing.add_invoice") && (
+            <Button variant="outline" disabled={busy} onClick={() => confirming === "discard"
+              ? run(DISCARD_INVOICE_MUTATION, id, "Draft discarded", onDiscarded) : setConfirming("discard")}>
+              {confirming === "discard" ? "Confirm discard" : "Discard draft"}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {issued && left > 0 && hasPermission("invoicing.add_credit_note") && (
+        <section className="space-y-2 rounded-lg border p-4">
+          <h2 className="font-medium">Raise a credit note</h2>
+          <div className="grid gap-2 sm:grid-cols-[10rem_1fr_auto]">
+            <Input aria-label="Amount to credit" type="number" inputMode="decimal" min="0" step={step}
+              placeholder="Amount" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <Input aria-label="Reason for the credit" placeholder="Reason" maxLength={200}
+              value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Button disabled={busy || !(Number(amount) > 0) || !reason.trim()}
+              onClick={() => run(CREDIT_NOTE_MUTATION,
+                { input: { ...id, amount, reason, requestId: key } }, "Credit note raised",
+                () => { setAmount(""); setReason(""); setKey(requestId()); onChanged(); })}>
+              Credit
+            </Button>
+          </div>
+        </section>
+      )}
+
+      {issued && invoice.creditNotes.length === 0 && hasPermission("invoicing.void_invoice") && (
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input aria-label="Reason for voiding" placeholder="Reason for voiding" maxLength={200}
+            value={voidReason} onChange={(e) => setVoidReason(e.target.value)} />
+          <Button variant="destructive" disabled={busy || !voidReason.trim()}
+            onClick={() => confirming === "void"
+              ? run(VOID_INVOICE_MUTATION, { input: { ...id, reason: voidReason } }, "Invoice voided", onChanged)
+              : setConfirming("void")}>
+            {confirming === "void" ? "Confirm void" : "Void invoice"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+-> page.tsx -> "use client";
+
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
+import { RequireAuth } from "@/components/require-auth";
+import { Button } from "@/components/ui/button";
+import { gqlFetch } from "@/lib/graphql-client";
+import { formatQuantity } from "@/lib/quantity";
+import { useCompanyLogo } from "@/lib/use-company-logo";
+import { useCompanyMoney } from "@/lib/use-company-money";
+import { InvoiceForm } from "../invoice-form";
+import { INVOICE_QUERY } from "../query";
+import { STATUS_LABEL, type Invoice } from "../type";
+import { InvoiceActions } from "./invoice-actions";
+
+export default function InvoicePage() {
+  return (
+    <RequireAuth>
+      <InvoiceContent />
+    </RequireAuth>
+  );
+}
+
+function InvoiceContent() {
+  const { invoiceId } = useParams<{ invoiceId: string }>();
+  const router = useRouter();
+  const { hasPermission } = useAuth();
+  const { formatMoney } = useCompanyMoney();
+  const { company } = useCompanyLogo();
+  const canView = hasPermission("invoicing.view_invoice");
+  const [invoice, setInvoice] = useState<Invoice | null | undefined>(undefined);
+  const [version, setVersion] = useState(0);
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    if (!canView) return;
+    gqlFetch<{ salesInvoice: Invoice | null }>(INVOICE_QUERY, { id: invoiceId })
+      .then((d) => { setInvoice(d.salesInvoice); setVersion((v) => v + 1); })
+      .catch((e: Error) => setError(e.message));
+  }, [canView, invoiceId]);
+
+  useEffect(load, [load]);
+
+  if (!canView) return <p className="p-8 text-sm text-muted-foreground">You don&apos;t have permission to view invoices.</p>;
+  if (error) return <p role="alert" className="text-sm text-destructive">{error}</p>;
+  if (invoice === undefined) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (invoice === null) return <p className="text-sm">Invoice not found in this branch.</p>;
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div className="flex justify-between gap-2 print:hidden">
+        <Link href="/dashboard/invoices" className="text-sm underline">Back to invoices</Link>
+        {invoice.status !== "draft" && <Button variant="outline" onClick={() => window.print()}>Print</Button>}
+      </div>
+
+      <article className="space-y-4 rounded-lg border p-4 text-sm sm:p-6 print:border-0 print:p-0">
+        <header className="flex flex-col gap-2 sm:flex-row sm:justify-between">
+          <div>
+            <p className="text-lg font-semibold">{company?.name}</p>
+            <h1>Invoice {invoice.number} ({STATUS_LABEL[invoice.status].toLowerCase()})</h1>
+          </div>
+          {invoice.issuedOn && (
+            <p className="sm:text-right">Issued {invoice.issuedOn}<br />Due {invoice.dueDate}</p>
+          )}
+        </header>
+        <address className="not-italic">
+          <strong>{invoice.customerName}</strong><br />{invoice.customerPhone}
+          {invoice.customerAddress && <><br />{invoice.customerAddress}</>}
+          {invoice.customerTaxId && <><br />Tax ID {invoice.customerTaxId}</>}
+        </address>
+        {invoice.status === "void" && <p className="text-destructive">Voided: {invoice.voidReason}</p>}
+        <ul className="divide-y border-y">
+          {invoice.lines.map((l) => (
+            <li key={l.id} className="grid grid-cols-[1fr_auto] gap-3 py-2">
+              <div className="min-w-0">
+                <p className="break-words">{l.description}</p>
+                <p className="text-muted-foreground">{formatQuantity(l.quantity)} × {formatMoney(l.unitPrice)}</p>
+              </div>
+              <p className="tabular-nums">{formatMoney(l.total)}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="text-right text-base font-semibold tabular-nums">Total {formatMoney(invoice.total)}</p>
+        {invoice.creditNotes.map((n) => (
+          <p key={n.id} className="text-right tabular-nums">
+            {n.number} on {n.issuedOn}: {n.reason}, less {formatMoney(n.amount)}
+          </p>
+        ))}
+        {invoice.creditNotes.length > 0 && (
+          <p className="text-right font-semibold tabular-nums">
+            Net {formatMoney(Number(invoice.total) - Number(invoice.credited))}
+          </p>
+        )}
+        {invoice.note && <p className="text-muted-foreground">{invoice.note}</p>}
+      </article>
+
+      {invoice.status === "draft" && hasPermission("invoicing.add_invoice") && (
+        <InvoiceForm key={version} invoice={invoice} onSaved={load} />
+      )}
+      <InvoiceActions key={`a${version}`} invoice={invoice} onChanged={load}
+        onDiscarded={() => router.replace("/dashboard/invoices")} />
+    </div>
+  );
+}
+-> invoice-form.tsx -> "use client";
+
+import { useEffect, useState } from "react";
+import { toast } from "react-toastify";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { gqlFetch } from "@/lib/graphql-client";
+import { requestId } from "@/lib/pos/sales";
+import { useCompanyMoney } from "@/lib/use-company-money";
+import { CREATE_INVOICE_MUTATION, UPDATE_INVOICE_MUTATION } from "./mutation";
+import { INVOICE_CUSTOMERS_QUERY } from "./query";
+import { SELECT, type Invoice, type InvoiceCustomer, type InvoicingResult } from "./type";
+
+const EMPTY = { description: "", quantity: "1", unitPrice: "" };
+
+export function InvoiceForm({ invoice, onSaved }: { invoice?: Invoice; onSaved: (id: string) => void }) {
+  const { formatMoney, step } = useCompanyMoney();
+  const [customers, setCustomers] = useState<InvoiceCustomer[]>([]);
+  const [customerId, setCustomerId] = useState(invoice?.customerId ?? "");
+  const [lines, setLines] = useState(
+    invoice?.lines.map((l) => ({
+      description: l.description, quantity: String(Number(l.quantity)), unitPrice: String(Number(l.unitPrice)),
+    })) ?? [EMPTY],
+  );
+  const [dueDays, setDueDays] = useState(String(invoice?.dueDays ?? 14));
+  const [note, setNote] = useState(invoice?.note ?? "");
+  const [key, setKey] = useState(() => requestId());
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    gqlFetch<{ salesInvoiceCustomers: InvoiceCustomer[] }>(INVOICE_CUSTOMERS_QUERY)
+      .then((d) => setCustomers(d.salesInvoiceCustomers))
+      .catch((e: Error) => setError(e.message));
+  }, []);
+
+  const update = (index: number, patch: Partial<typeof EMPTY>) =>
+    setLines(lines.map((l, i) => (i === index ? { ...l, ...patch } : l)));
+
+  // Preview only: the server works out the real totals.
+  const preview = lines.reduce((sum, l) => sum + Number(l.quantity || 0) * Number(l.unitPrice || 0), 0);
+  const ready = customerId && lines.every(
+    (l) => l.description.trim() && Number(l.quantity) > 0 && Number(l.unitPrice) > 0);
+
+  async function save() {
+    setSaving(true);
+    setError("");
+    const input = { customerId, lines, note, dueDays: Number(dueDays) };
+    try {
+      const { r } = await gqlFetch<InvoicingResult>(
+        invoice ? UPDATE_INVOICE_MUTATION : CREATE_INVOICE_MUTATION,
+        { input: invoice ? { ...input, invoiceId: invoice.id } : { ...input, requestId: key } },
+      );
+      if (!r.success) return setError(r.errors?.[0]?.message ?? "That did not save.");
+      toast.success("Draft saved");
+      if (!invoice) {
+        setCustomerId("");
+        setLines([EMPTY]);
+        setNote("");
+        setKey(requestId());
+      }
+      onSaved(r.invoiceId!);
+    } catch (e) {
+      setError((e as Error).message); // same key, so retrying is safe
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-lg border p-4">
+      <h2 className="font-medium">{invoice ? "Edit draft" : "New invoice"}</h2>
+      <div className="grid gap-2 sm:grid-cols-[1fr_10rem]">
+        <select aria-label="Customer" className={SELECT} value={customerId}
+          onChange={(e) => setCustomerId(e.target.value)}>
+          <option value="">Choose a customer</option>
+          {customers.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.phone})</option>)}
+        </select>
+        <label className="flex items-center gap-2 text-sm">
+          Due in
+          <Input type="number" min="0" max="365" value={dueDays} onChange={(e) => setDueDays(e.target.value)} />
+          days
+        </label>
+      </div>
+
+      {lines.map((line, i) => (
+        <div key={i} className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_6rem_9rem_auto]">
+          <Input className="col-span-2 sm:col-span-1" aria-label="Description" placeholder="What you are billing for"
+            maxLength={200} value={line.description} onChange={(e) => update(i, { description: e.target.value })} />
+          <Input aria-label="Quantity" type="number" inputMode="decimal" min="0" step="0.001" placeholder="Qty"
+            value={line.quantity} onChange={(e) => update(i, { quantity: e.target.value })} />
+          <Input aria-label="Unit price" type="number" inputMode="decimal" min="0" step={step} placeholder="Unit price"
+            value={line.unitPrice} onChange={(e) => update(i, { unitPrice: e.target.value })} />
+          <Button variant="ghost" className="col-span-2 sm:col-span-1" disabled={lines.length === 1}
+            onClick={() => setLines(lines.filter((_, x) => x !== i))}>
+            Remove
+          </Button>
+        </div>
+      ))}
+
+      <Button variant="outline" disabled={lines.length >= 100} onClick={() => setLines([...lines, EMPTY])}>
+        Add line
+      </Button>
+      <Input aria-label="Note" placeholder="Note shown on the invoice (optional)" maxLength={500}
+        value={note} onChange={(e) => setNote(e.target.value)} />
+      <p className="text-right font-medium tabular-nums">Total {formatMoney(preview)}</p>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <Button className="w-full sm:w-auto" disabled={!ready || saving} onClick={save}>
+        {saving ? "Saving…" : "Save draft"}
+      </Button>
+    </section>
+  );
+}
+-> mutation.ts -> const PAYLOAD = "success invoiceId errors { message }";
+
+export const CREATE_INVOICE_MUTATION = `mutation CreateSalesInvoice($input: CreateSalesInvoiceInput!) {
+  r: createSalesInvoice(input: $input) { ${PAYLOAD} }
+}`;
+export const UPDATE_INVOICE_MUTATION = `mutation UpdateSalesInvoice($input: UpdateSalesInvoiceInput!) {
+  r: updateSalesInvoice(input: $input) { ${PAYLOAD} }
+}`;
+export const ISSUE_INVOICE_MUTATION = `mutation IssueSalesInvoice($invoiceId: ID!) {
+  r: issueSalesInvoice(invoiceId: $invoiceId) { ${PAYLOAD} }
+}`;
+export const DISCARD_INVOICE_MUTATION = `mutation DiscardSalesInvoice($invoiceId: ID!) {
+  r: discardSalesInvoice(invoiceId: $invoiceId) { ${PAYLOAD} }
+}`;
+export const VOID_INVOICE_MUTATION = `mutation VoidSalesInvoice($input: VoidSalesInvoiceInput!) {
+  r: voidSalesInvoice(input: $input) { ${PAYLOAD} }
+}`;
+export const CREDIT_NOTE_MUTATION = `mutation CreateCreditNote($input: CreditNoteInput!) {
+  r: createCreditNote(input: $input) { ${PAYLOAD} }
+}`;
+-> page.tsx  -> "use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
+import { RequireAuth } from "@/components/require-auth";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { gqlFetch } from "@/lib/graphql-client";
+import { useCompanyMoney } from "@/lib/use-company-money";
+import { InvoiceForm } from "./invoice-form";
+import { INVOICE_STATS_QUERY, INVOICES_QUERY } from "./query";
+import { SELECT, STATUS_LABEL, type InvoiceRow, type InvoiceStats } from "./type";
+
+export default function InvoicesPage() {
+  return (
+    <RequireAuth>
+      <InvoicesContent />
+    </RequireAuth>
+  );
+}
+
+function InvoicesContent() {
+  const router = useRouter();
+  const { hasPermission } = useAuth();
+  const { formatMoney } = useCompanyMoney();
+  const canView = hasPermission("invoicing.view_invoice");
+  const canAdd = hasPermission("invoicing.add_invoice");
+  const [rows, setRows] = useState<InvoiceRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [stats, setStats] = useState<InvoiceStats | null>(null);
+  const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    if (!canView) return;
+    gqlFetch<{ salesInvoicePage: { totalCount: number; items: InvoiceRow[] } }>(
+      INVOICES_QUERY, { status, search, offset })
+      .then((d) => {
+        setRows(d.salesInvoicePage.items);
+        setTotal(d.salesInvoicePage.totalCount);
+        setError("");
+      })
+      .catch((e: Error) => setError(e.message));
+    gqlFetch<{ salesInvoiceStats: InvoiceStats }>(INVOICE_STATS_QUERY)
+      .then((d) => setStats(d.salesInvoiceStats))
+      .catch(() => setStats(null));
+  }, [canView, status, search, offset]);
+
+  useEffect(load, [load]);
+
+  if (!canView && !canAdd) {
+    return <p className="p-8 text-sm text-muted-foreground">You don&apos;t have permission to view invoices.</p>;
+  }
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-semibold">Invoices</h1>
+      {stats && (
+        <dl className="grid gap-3 rounded-lg border p-4 text-sm sm:grid-cols-3">
+          <div><dt className="text-muted-foreground">Billed this month</dt>
+            <dd className="text-lg font-medium tabular-nums">{formatMoney(stats.billedThisMonth)}</dd></div>
+          <div><dt className="text-muted-foreground">Credited this month</dt>
+            <dd className="text-lg font-medium tabular-nums">{formatMoney(stats.creditedThisMonth)}</dd></div>
+          <div><dt className="text-muted-foreground">Drafts waiting</dt>
+            <dd className="text-lg font-medium tabular-nums">{stats.drafts}</dd></div>
+        </dl>
+      )}
+      {canAdd && (
+        <InvoiceForm onSaved={(id) => (canView ? router.push(`/dashboard/invoices/${id}`) : undefined)} />
+      )}
+      {canView && (
+        <section className="space-y-3">
+          <div className="grid gap-2 sm:grid-cols-[1fr_10rem]">
+            <Input aria-label="Search invoices" placeholder="Customer, phone or invoice number" value={search}
+              onChange={(e) => { setSearch(e.target.value); setOffset(0); }} />
+            <select aria-label="Status" className={SELECT} value={status}
+              onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>
+              <option value="">All statuses</option>
+              {Object.entries(STATUS_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </div>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {!error && rows.length === 0 && (
+            <p className="text-sm text-muted-foreground">No invoices match for this branch.</p>
+          )}
+          <ul className="divide-y rounded-lg border empty:hidden">
+            {rows.map((i) => (
+              <li key={i.id}>
+                <Link href={`/dashboard/invoices/${i.id}`}
+                  className="grid grid-cols-[1fr_auto] gap-x-3 p-3 text-sm hover:bg-muted">
+                  <span className="truncate font-medium">{i.customerName}</span>
+                  <span className="text-right tabular-nums">{formatMoney(i.total)}</span>
+                  <span className="text-muted-foreground">
+                    {i.number}, {STATUS_LABEL[i.status].toLowerCase()}{i.dueDate ? `, due ${i.dueDate}` : ""}
+                  </span>
+                  {Number(i.credited) > 0 && (
+                    <span className="text-right text-muted-foreground">{formatMoney(i.credited)} credited</span>
+                  )}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="flex gap-2">
+            <Button variant="outline" disabled={offset === 0} onClick={() => setOffset(offset - 20)}>Newer</Button>
+            <Button variant="outline" disabled={offset + 20 >= total} onClick={() => setOffset(offset + 20)}>Older</Button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+-> query.ts -> export const INVOICES_QUERY = `query SalesInvoices($status: String!, $search: String!, $offset: Int!) {
+  salesInvoicePage(status: $status, search: $search, limit: 20, offset: $offset) {
+    totalCount
+    items { id number status customerName total credited issuedOn dueDate }
+  }
+}`;
+
+export const INVOICE_STATS_QUERY = `query SalesInvoiceStats {
+  salesInvoiceStats { drafts billedThisMonth creditedThisMonth }
+}`;
+
+export const INVOICE_CUSTOMERS_QUERY = `query SalesInvoiceCustomers {
+  salesInvoiceCustomers { id name phone }
+}`;
+
+export const INVOICE_QUERY = `query SalesInvoice($id: ID!) {
+  salesInvoice(id: $id) {
+    id number status customerId customerName customerPhone customerAddress customerTaxId
+    dueDays issuedOn dueDate note voidReason total credited
+    lines { id description quantity unitPrice total }
+    creditNotes { id number amount reason issuedOn }
+  }
+}`;
+-> type.ts -> export type InvoiceRow = {
+  id: string; number: string; status: "draft" | "issued" | "void"; customerName: string;
+  total: string; credited: string; issuedOn: string | null; dueDate: string | null;
+};
+
+export type InvoiceLine = { id: string; description: string; quantity: string; unitPrice: string; total: string };
+export type CreditNote = { id: string; number: string; amount: string; reason: string; issuedOn: string };
+
+export type Invoice = InvoiceRow & {
+  customerId: string; customerPhone: string; customerAddress: string; customerTaxId: string;
+  dueDays: number; note: string; voidReason: string;
+  lines: InvoiceLine[]; creditNotes: CreditNote[];
+};
+
+export type InvoiceStats = { drafts: number; billedThisMonth: string; creditedThisMonth: string };
+export type InvoiceCustomer = { id: string; name: string; phone: string };
+
+export type InvoicingResult = {
+  r: { success: boolean; invoiceId: string | null; errors: { message: string }[] | null };
+};
+
+export const STATUS_LABEL = { draft: "Draft", issued: "Issued", void: "Void" } as const;
+export const SELECT = "h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm";
+  ->users ->bulk-action-button.tsx -> "use client";
 
 import { Button } from "@/components/ui/button";
 import type { LucideIcon } from "lucide-react";
@@ -21018,7 +21951,7 @@ export function notifyBulkProductResult(
       options,
     );
   }
-} -> columns.tsx -> "use client";
+} -> columns.tsx ->"use client";
 
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -21028,6 +21961,8 @@ import { ArrowUpDown } from "lucide-react";
 import { ProductRowActions } from "./product-row-actions";
 import { type DataTableFeatures } from "./data-table-features"; // NEW
 import { type MoneyInput } from "@/lib/money";
+import { resolveMediaUrl } from "@/lib/media";
+import { TAX_CLASSES } from "./product-fields";
 // NEW: v9 ColumnDef takes the features type first, then the row type
 type ProductColumn = ColumnDef<DataTableFeatures, ManagedProduct>;
 
@@ -21072,11 +22007,19 @@ export function getProductColumns(
         </div>
       ),
       cell: ({ row }) => (
-        <div>
-          <div>{row.original.name}</div>
-          {/* SKU folds in here below sm instead of disappearing */}
-          <div className="sm:hidden text-xs text-muted-foreground mt-0.5">
-            {row.original.sku}
+        <div className="flex items-center gap-3">
+          {row.original.image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={resolveMediaUrl(row.original.image.url)} alt="" loading="lazy" className="size-9 shrink-0 rounded-md border object-cover" />
+          ) : (
+            <div className="size-9 shrink-0 rounded-md bg-muted" aria-hidden />
+          )}
+          <div className="min-w-0">
+            <div>{row.original.name}</div>
+            {/* SKU folds in here below sm instead of disappearing */}
+            <div className="sm:hidden text-xs text-muted-foreground mt-0.5">
+              {row.original.sku}
+            </div>
           </div>
         </div>
       ),
@@ -21090,6 +22033,17 @@ export function getProductColumns(
       accessorKey: "price",
       header: "Price",
       cell: ({ row }) => formatMoney(row.original.price),
+    },
+    {
+      accessorKey: "barcode",
+      header: "Barcode",
+      meta: { className: "hidden xl:table-cell" },
+    },
+    {
+      accessorKey: "taxClass",
+      header: "Tax",
+      meta: { className: "hidden lg:table-cell" },
+      cell: ({ row }) => TAX_CLASSES.find((t) => t.value === row.original.taxClass)?.label,
     },
     {
       accessorKey: "isActive",
@@ -21136,7 +22090,8 @@ export function getProductColumns(
   );
 
   return columns;
-} -> create-product-sheet.tsx -> "use client";
+}
+ -> create-product-sheet.tsx ->"use client";
 
 import { useState } from "react";
 import {
@@ -21148,13 +22103,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { gqlFetch, GraphQLError } from "@/lib/graphql-client";
+import { gqlFetch, gqlUpload, GraphQLError } from "@/lib/graphql-client";
 import { CREATE_PRODUCT_MUTATION } from "./mutation";
+import { ProductFields } from "./product-fields";
 import { toast } from "react-toastify";
 import { useCompanyMoney } from "@/lib/use-company-money";
 
+const EMPTY = { name: "", sku: "", price: "", barcode: "", taxClass: "standard" };
+
 export function CreateProductSheet({ onCreated }: { onCreated: () => void }) {
-  const [form, setForm] = useState({ name: "", sku: "", price: "" });
+  const [form, setForm] = useState(EMPTY);
+  const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const { step, currency } = useCompanyMoney();
 
@@ -21166,14 +22125,15 @@ export function CreateProductSheet({ onCreated }: { onCreated: () => void }) {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const data = await gqlFetch<{
-        createProduct: { success: boolean; errors: any[] };
-      }>(CREATE_PRODUCT_MUTATION, {
-        input: { name: form.name, sku: form.sku, price: form.price },
-      });
+      const variables = { input: { ...form } };
+      type Result = { createProduct: { success: boolean; errors: any[] } };
+      const data = file
+        ? await gqlUpload<Result>(CREATE_PRODUCT_MUTATION, variables, { "variables.input.image": file })
+        : await gqlFetch<Result>(CREATE_PRODUCT_MUTATION, variables);
       if (data.createProduct.success) {
         toast.success("Product created.");
-        setForm({ name: "", sku: "", price: "" });
+        setForm(EMPTY);
+        setFile(null);
         onCreated();
       } else {
         toast.error(
@@ -21191,7 +22151,7 @@ export function CreateProductSheet({ onCreated }: { onCreated: () => void }) {
   };
 
   return (
-    <SheetContent className="w-full sm:max-w-md">
+    <SheetContent className="w-full overflow-y-auto sm:max-w-md">
       <SheetHeader>
         <SheetTitle>New product</SheetTitle>
       </SheetHeader>
@@ -21215,6 +22175,14 @@ export function CreateProductSheet({ onCreated }: { onCreated: () => void }) {
             required
           />
         </div>
+        <ProductFields
+          barcode={form.barcode}
+          onBarcodeChange={(barcode) => setForm((f) => ({ ...f, barcode }))}
+          taxClass={form.taxClass}
+          onTaxClassChange={(taxClass) => setForm((f) => ({ ...f, taxClass }))}
+          file={file}
+          onFileChange={setFile}
+        />
         <SheetFooter>
           <Button type="submit" disabled={submitting}>
             {submitting ? "Creating…" : "Create"}
@@ -21224,6 +22192,7 @@ export function CreateProductSheet({ onCreated }: { onCreated: () => void }) {
     </SheetContent>
   );
 }
+
  -> data-table-features.ts -> import {
   columnVisibilityFeature,
   createSortedRowModel,
@@ -21246,7 +22215,7 @@ export const features = tableFeatures({
   columnMeta: metaHelper<{ className?: string }>(),
 });
 
-export type DataTableFeatures = typeof features; -> data-table.tsx -> "use client";
+export type DataTableFeatures = typeof features; -> data-table.tsx ->"use client";
 
 import {
   useTable,
@@ -21271,6 +22240,7 @@ import { useAuth } from "@/components/auth-provider";
 import { ManagedProduct } from "./type";
 import { ProductBulkActionsBar } from "./bulk-actions-bar";
 import { CreateProductSheet } from "./create-product-sheet";
+import { ImportProductsDialog } from "./import-products-dialog";
 import { Plus, X } from "lucide-react";
 import { features, type DataTableFeatures } from "./data-table-features";
 import { LoadingOverlay } from "@/components/loading";
@@ -21315,6 +22285,8 @@ export function ProductDataTable({
   // Only state something outside the table needs stays here.
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const canImport = hasPermission("products.import_product");
 
   const [searchInput, setSearchInput] = useState(search);
   useEffect(() => {
@@ -21351,7 +22323,7 @@ export function ProductDataTable({
       {/* stacks on mobile: search full-width, filters + New product wrap onto their own row */}
       <div className="flex flex-col gap-2 py-4 px-4 sm:flex-row sm:items-center">
         <Input
-          placeholder="Search products..."
+          placeholder="Search name, SKU or barcode"
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
           className="w-full sm:max-w-sm"
@@ -21407,6 +22379,14 @@ export function ProductDataTable({
               </Button>
             )}
           </div> */}
+          {canImport && (
+            <>
+              <Button size="sm" variant="outline" className="sm:ml-2" onClick={() => setImportOpen(true)}>
+                Import
+              </Button>
+              <ImportProductsDialog open={importOpen} onOpenChange={setImportOpen} onImported={onChanged} />
+            </>
+          )}
           {canCreate && (
             <Sheet open={createOpen} onOpenChange={setCreateOpen}>
               <SheetTrigger render={<Button size="sm" className="sm:ml-2" />}>
@@ -21490,7 +22470,8 @@ export function ProductDataTable({
       />
     </div>
   );
-}  -> edit-product-sheet.tsx -> "use client";
+}
+  -> edit-product-sheet.tsx ->"use client";
 
 import { useState } from "react";
 import {
@@ -21502,8 +22483,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { gqlFetch, GraphQLError } from "@/lib/graphql-client";
+import { gqlFetch, gqlUpload, GraphQLError } from "@/lib/graphql-client";
 import { UPDATE_PRODUCT_MUTATION } from "./mutation";
+import { ProductFields } from "./product-fields";
 import { ManagedProduct } from "./type";
 import { toast } from "react-toastify";
 import { moneyInputValue } from "@/lib/money";
@@ -21520,7 +22502,11 @@ export function EditProductSheet({
     name: product.name,
     sku: product.sku,
     price: moneyInputValue(product.price),
+    barcode: product.barcode,
+    taxClass: product.taxClass,
   });
+  const [file, setFile] = useState<File | null>(null);
+  const [removeImage, setRemoveImage] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const { step, currency } = useCompanyMoney();
@@ -21532,11 +22518,11 @@ export function EditProductSheet({
     e.preventDefault();
     setSubmitting(true);
     try {
-      const data = await gqlFetch<{
-        updateProduct: { success: boolean; errors: any[] };
-      }>(UPDATE_PRODUCT_MUTATION, {
-        input: { productId: product.id, ...form },
-      });
+      const variables = { input: { productId: product.id, ...form, removeImage } };
+      type Result = { updateProduct: { success: boolean; errors: any[] } };
+      const data = file
+        ? await gqlUpload<Result>(UPDATE_PRODUCT_MUTATION, variables, { "variables.input.image": file })
+        : await gqlFetch<Result>(UPDATE_PRODUCT_MUTATION, variables);
       if (data.updateProduct.success) {
         toast.success("Product updated.");
         onSaved();
@@ -21556,7 +22542,7 @@ export function EditProductSheet({
   };
 
   return (
-    <SheetContent className="w-full sm:max-w-md">
+    <SheetContent className="w-full overflow-y-auto sm:max-w-md">
       <SheetHeader>
         <SheetTitle>Edit {product.name}</SheetTitle>
       </SheetHeader>
@@ -21579,6 +22565,19 @@ export function EditProductSheet({
   onChange={update("price")}
 />
         </div>
+        <ProductFields
+          barcode={form.barcode}
+          onBarcodeChange={(barcode) => setForm((f) => ({ ...f, barcode }))}
+          taxClass={form.taxClass}
+          onTaxClassChange={(taxClass) => setForm((f) => ({ ...f, taxClass }))}
+          file={file}
+          onFileChange={(f) => {
+            setFile(f);
+            setRemoveImage(false);
+          }}
+          currentUrl={removeImage ? undefined : product.image?.url}
+          onRemoveCurrent={() => setRemoveImage(true)}
+        />
         <SheetFooter>
           <Button type="submit" disabled={submitting}>
             {submitting ? "Saving…" : "Save"}
@@ -21588,11 +22587,161 @@ export function EditProductSheet({
     </SheetContent>
   );
 }
+-> import-products-dialog.tsx -> "use client";
+
+import { useState } from "react";
+import { toast } from "react-toastify";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { useAuth } from "@/components/auth-provider";
+import { gqlUpload, toGraphQLError } from "@/lib/graphql-client";
+import { exportCsv } from "../reports/export-csv";
+import { IMPORT_PRODUCTS_MUTATION } from "./mutation";
+import type { ImportProductsResult } from "./type";
+
+const TEMPLATE = [
+  ["name", "sku", "price", "barcode", "tax_class", "category"],
+  ["Soda 500ml", "SODA-500", 60, "6161100000001", "standard", "Drinks"],
+];
+
+export function ImportProductsDialog({
+  open,
+  onOpenChange,
+  onImported,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onImported: () => void;
+}) {
+  const { hasPermission } = useAuth();
+  const [file, setFile] = useState<File | null>(null);
+  const [updateExisting, setUpdateExisting] = useState(false);
+  const [preview, setPreview] = useState<ImportProductsResult | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const close = (next: boolean) => {
+    if (busy) return;
+    if (!next) {
+      setFile(null);
+      setPreview(null);
+      setUpdateExisting(false);
+    }
+    onOpenChange(next);
+  };
+
+  const send = async (dryRun: boolean) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const { importProducts: result } = await gqlUpload<{ importProducts: ImportProductsResult }>(
+        IMPORT_PRODUCTS_MUTATION,
+        { input: { dryRun, updateExisting } },
+        { "variables.input.file": file },
+      );
+      if (result.errors?.length) {
+        setPreview(null);
+        toast.error(result.errors[0].message);
+      } else if (result.applied) {
+        toast.success(`Imported: ${result.created} new, ${result.updated} updated.`);
+        onImported();
+        setFile(null);
+        setPreview(null);
+        onOpenChange(false);
+      } else {
+        setPreview(result);
+      }
+    } catch (err) {
+      toast.error(toGraphQLError(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changes = preview ? preview.created + preview.updated : 0;
+  const ready = !!preview && preview.rowErrors.length === 0 && changes > 0;
+
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Import products</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3 text-sm">
+          <p className="text-muted-foreground">
+            Upload a CSV with up to 1,000 rows. The columns name, sku and price are required.
+            In Excel, format the barcode column as Text so long codes and leading zeros survive.
+          </p>
+          <Button type="button" variant="link" className="h-auto p-0" onClick={() => exportCsv("products-template.csv", TEMPLATE)}>
+            Download the template
+          </Button>
+          <Input
+            type="file"
+            accept=".csv,text/csv"
+            aria-label="CSV file"
+            disabled={busy}
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null);
+              setPreview(null);
+            }}
+          />
+          {hasPermission("products.change_product") && (
+            <label className="flex items-start gap-2">
+              <Checkbox
+                checked={updateExisting}
+                disabled={busy}
+                onCheckedChange={(v) => {
+                  setUpdateExisting(!!v);
+                  setPreview(null);
+                }}
+              />
+              <span>Update products whose SKU already exists. Blank cells keep the current value.</span>
+            </label>
+          )}
+
+          {preview && (
+            <div role="status" className="rounded-md border p-3">
+              <p className="font-medium">
+                {preview.created} new, {preview.updated} to update, {preview.skipped} already exist and will be skipped
+              </p>
+              {preview.newCategories.length > 0 && (
+                <p className="mt-1 text-muted-foreground">New categories: {preview.newCategories.join(", ")}</p>
+              )}
+              {preview.rowErrors.length > 0 && (
+                <>
+                  <p className="mt-2 text-destructive">
+                    Fix {preview.rowErrors.length} row(s) and choose the file again. Nothing has been imported.
+                  </p>
+                  <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto">
+                    {preview.rowErrors.map((r) => (
+                      <li key={r.line}>Line {r.line}: {r.message}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" disabled={busy} onClick={() => close(false)}>
+              Cancel
+            </Button>
+            <Button type="button" disabled={busy || !file} onClick={() => send(!ready)}>
+              {busy ? "Working…" : ready ? `Import ${changes} products` : "Check file"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
  -> mutation.ts -> export const CREATE_PRODUCT_MUTATION = `
   mutation CreateProduct($input: CreateProductInput!) {
     createProduct(input: $input) {
       success
-      product { id name sku price isActive createdAt }
+      product { id name sku price barcode taxClass image { url } isActive createdAt }
       errors { message code field }
     }
   }
@@ -21602,7 +22751,7 @@ export const UPDATE_PRODUCT_MUTATION = `
   mutation UpdateProduct($input: UpdateProductInput!) {
     updateProduct(input: $input) {
       success
-      product { id name sku price isActive createdAt }
+      product { id name sku price barcode taxClass image { url } isActive createdAt }
       errors { message code field }
     }
   }
@@ -21656,7 +22805,114 @@ export const BULK_DELETE_PRODUCTS_MUTATION = `
       success succeededIds failed { itemId reason }
     }
   }
-`; -> page.tsx -> "use client";
+`;
+
+export const IMPORT_PRODUCTS_MUTATION = `
+  mutation ImportProducts($input: ImportProductsInput!) {
+    importProducts(input: $input) {
+      success applied created updated skipped newCategories
+      rowErrors { line message }
+      errors { message }
+    }
+  }
+`;
+-> product-fields.tsx -> "use client";
+
+import { useEffect, useState } from "react";
+import { toast } from "react-toastify";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { resolveMediaUrl } from "@/lib/media";
+
+/** Mirror of TaxClass in lrb/products/models.py. The server validates. */
+export const TAX_CLASSES = [
+  { value: "standard", label: "Standard rated" },
+  { value: "zero_rated", label: "Zero rated" },
+  { value: "exempt", label: "Exempt" },
+] as const;
+
+const MAX_MB = 5;
+const TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+type Props = {
+  barcode: string;
+  onBarcodeChange: (value: string) => void;
+  taxClass: string;
+  onTaxClassChange: (value: string) => void;
+  file: File | null;
+  onFileChange: (file: File | null) => void;
+  currentUrl?: string;
+  onRemoveCurrent?: () => void;
+};
+
+export function ProductFields(p: Props) {
+  const [preview, setPreview] = useState<string>();
+
+  useEffect(() => {
+    if (!p.file) return setPreview(undefined);
+    const url = URL.createObjectURL(p.file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [p.file]);
+
+  const shown = preview ?? resolveMediaUrl(p.currentUrl);
+
+  const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!TYPES.includes(file.type) || file.size > MAX_MB * 1024 * 1024) {
+      toast.error(`Choose a JPG, PNG or WebP picture under ${MAX_MB} MB.`);
+      e.target.value = "";
+      return;
+    }
+    p.onFileChange(file);
+  };
+
+  return (
+    <>
+      <div>
+        <Label htmlFor="p-barcode">Barcode (optional)</Label>
+        <Input
+          id="p-barcode"
+          value={p.barcode}
+          maxLength={64}
+          placeholder="Type or scan"
+          onChange={(e) => p.onBarcodeChange(e.target.value)}
+          // Scanners press Enter after the code. Don't let that save a half-filled form.
+          onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+        />
+      </div>
+      <div>
+        <Label htmlFor="p-tax">Tax class</Label>
+        <select
+          id="p-tax"
+          className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+          value={p.taxClass}
+          onChange={(e) => p.onTaxClassChange(e.target.value)}
+        >
+          {TAX_CLASSES.map((t) => (
+            <option key={t.value} value={t.value}>{t.label}</option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label htmlFor="p-image">Picture (optional)</Label>
+        {shown && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={shown} alt="" className="my-2 size-24 rounded-md border object-cover" />
+        )}
+        <Input id="p-image" type="file" accept={TYPES.join(",")} onChange={pick} />
+        {p.currentUrl && !p.file && p.onRemoveCurrent && (
+          <Button type="button" variant="ghost" size="sm" className="mt-1" onClick={p.onRemoveCurrent}>
+            Remove picture
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}
+->   -> page.tsx -> "use client";
 
 import { useState } from "react";
 import { useQuery } from "@apollo/client/react";
@@ -21972,18 +23228,22 @@ export function ProductRowActions({
       )}
     </>
   );
-} -> query.ts -> export const PRODUCTS_QUERY = `
+} -> query.ts ->export const PRODUCTS_QUERY = `
   query Products($isActive: Boolean, $search: String, $created:  DateRangeInput, $limit: Int, $offset: Int) {
     products(isActive: $isActive, search: $search, created: $created ,limit: $limit, offset: $offset) {
       totalCount
-      items { id name sku price isActive createdAt }
+      items { id name sku price barcode taxClass image { url } isActive createdAt }
     }
   }
-`; -> type.ts -> export type ManagedProduct = {
+`;
+ -> type.ts -> export type ManagedProduct = {
   id: string;
   name: string;
   sku: string;
   price: string;
+  barcode: string;
+  taxClass: string;
+  image: { url: string } | null;
   isActive: boolean;
   createdAt: string;
 };
@@ -21998,6 +23258,18 @@ export type BulkProductActionResult = {
   succeededIds: string[];
   failed: BulkProductActionFailure[];
 };
+
+export type ImportProductsResult = {
+  success: boolean;
+  applied: boolean;
+  created: number;
+  updated: number;
+  skipped: number;
+  newCategories: string[];
+  rowErrors: { line: number; message: string }[];
+  errors: { message: string }[] | null;
+};
+
  -> use-bulk-product-action.ts -> // app/dashboard/products/use-bulk-product-action.ts
 "use client";
 

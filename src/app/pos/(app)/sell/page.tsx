@@ -1,4 +1,3 @@
-// app/pos/(app)/sell/page.tsx
 "use client";
 
 import Link from "next/link";
@@ -11,6 +10,7 @@ import { useMenu, useSalesAction } from "@/components/pos/use-sales";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { resolveMediaUrl } from "@/lib/media";
 import { ADD_LINES, CREATE_ORDER, KINDS, requestId, type MenuItem } from "@/lib/pos/sales";
 
 export default function SellPage() {
@@ -38,7 +38,8 @@ function Sell() {
   const chosen = items.filter((i) => cart[i.id]);
   const count = chosen.reduce((n, i) => n + cart[i.id], 0);
   const total = chosen.reduce((n, i) => n + Number(i.price) * cart[i.id], 0); // preview; server prices it
-  const shown = items.filter((i) => i.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const term = search.trim().toLowerCase();
+  const shown = items.filter((i) => i.name.toLowerCase().includes(term) || i.barcode.toLowerCase() === term);
 
   const change = (item: MenuItem, by: number) => {
     retry.current = null;
@@ -47,6 +48,17 @@ function Sell() {
       if (!next[item.id]) delete next[item.id];
       return next;
     });
+  };
+
+  // A USB or Bluetooth scanner types the code and presses Enter.
+  const scan = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return;
+    const code = e.currentTarget.value.trim().toLowerCase();
+    const item = items.find((i) => i.barcode && i.barcode.toLowerCase() === code);
+    if (!item) return;
+    if (item.portionsLeft === 0) toast.error(`${item.name} is sold out.`);
+    else change(item, 1);
+    setSearch("");
   };
 
   const send = async () => {
@@ -113,7 +125,7 @@ function Sell() {
   return (
     <div className="grid gap-4 pb-20 lg:grid-cols-[1fr_22rem] lg:pb-0">
       <section className="space-y-3">
-        <Input className="h-12" type="search" placeholder="Search the menu" aria-label="Search the menu" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input className="h-12" type="search" placeholder="Search the menu" aria-label="Search the menu" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={scan} />
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {!menu && !error && <p className="py-8 text-center text-muted-foreground">Loading the menu…</p>}
         {menu && shown.length === 0 && <p className="py-8 text-center text-muted-foreground">No items match. Add products in the back office.</p>}
@@ -123,6 +135,10 @@ function Sell() {
               key={i.id} type="button" disabled={i.portionsLeft === 0} onClick={() => change(i, 1)}
               className="relative flex min-h-24 flex-col justify-between rounded-xl border p-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
             >
+              {i.imageUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={resolveMediaUrl(i.imageUrl)} alt="" loading="lazy" className="mb-2 aspect-[4/3] w-full rounded-md object-cover" />
+              )}
               <span className="font-medium leading-tight">{i.name}</span>
               <span className="text-sm">{money(i.price)}</span>
               {i.portionsLeft !== null && i.portionsLeft <= 5 && (

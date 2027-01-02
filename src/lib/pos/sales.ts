@@ -11,7 +11,7 @@ const SHIFT_FIELDS = `
 `;
 const PAYLOAD = `success errors { message code field } order { ${ORDER_FIELDS} }`;
 
-export const MENU_QUERY = `query PosMenu { posMenu { currency decimals items { id name price portionsLeft } } }`;
+export const MENU_QUERY = `query PosMenu { posMenu { currency decimals items { id name price portionsLeft barcode imageUrl } } }`;
 export const ORDERS_QUERY = `query PosOrders($status: String!) { posOrders(status: $status) { ${ORDER_FIELDS} } }`;
 export const KITCHEN_QUERY = `query PosKitchen { posKitchenOrders { ${ORDER_FIELDS} } }`;
 export const SHIFT_QUERY = `query PosShift { posShift { ${SHIFT_FIELDS} } }`;
@@ -34,7 +34,7 @@ export const METHODS = [
 ] as const;
 export type Method = (typeof METHODS)[number]["value"];
 
-export type MenuItem = { id: string; name: string; price: string; portionsLeft: number | null };
+export type MenuItem = { id: string; name: string; price: string; portionsLeft: number | null; barcode: string; imageUrl: string | null };
 export type Menu = { currency: string; decimals: number; items: MenuItem[] };
 export type LineStatus = "new" | "preparing" | "ready" | "served" | "cancelled";
 export type OrderLine = {

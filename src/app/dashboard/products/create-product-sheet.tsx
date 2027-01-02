@@ -10,13 +10,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { gqlFetch, GraphQLError } from "@/lib/graphql-client";
+import { gqlFetch, gqlUpload, GraphQLError } from "@/lib/graphql-client";
 import { CREATE_PRODUCT_MUTATION } from "./mutation";
+import { ProductFields } from "./product-fields";
 import { toast } from "react-toastify";
 import { useCompanyMoney } from "@/lib/use-company-money";
 
+const EMPTY = { name: "", sku: "", price: "", barcode: "", taxClass: "standard" };
+
 export function CreateProductSheet({ onCreated }: { onCreated: () => void }) {
-  const [form, setForm] = useState({ name: "", sku: "", price: "" });
+  const [form, setForm] = useState(EMPTY);
+  const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const { step, currency } = useCompanyMoney();
 
@@ -28,14 +32,15 @@ export function CreateProductSheet({ onCreated }: { onCreated: () => void }) {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const data = await gqlFetch<{
-        createProduct: { success: boolean; errors: any[] };
-      }>(CREATE_PRODUCT_MUTATION, {
-        input: { name: form.name, sku: form.sku, price: form.price },
-      });
+      const variables = { input: { ...form } };
+      type Result = { createProduct: { success: boolean; errors: any[] } };
+      const data = file
+        ? await gqlUpload<Result>(CREATE_PRODUCT_MUTATION, variables, { "variables.input.image": file })
+        : await gqlFetch<Result>(CREATE_PRODUCT_MUTATION, variables);
       if (data.createProduct.success) {
         toast.success("Product created.");
-        setForm({ name: "", sku: "", price: "" });
+        setForm(EMPTY);
+        setFile(null);
         onCreated();
       } else {
         toast.error(
@@ -53,7 +58,7 @@ export function CreateProductSheet({ onCreated }: { onCreated: () => void }) {
   };
 
   return (
-    <SheetContent className="w-full sm:max-w-md">
+    <SheetContent className="w-full overflow-y-auto sm:max-w-md">
       <SheetHeader>
         <SheetTitle>New product</SheetTitle>
       </SheetHeader>
@@ -77,6 +82,14 @@ export function CreateProductSheet({ onCreated }: { onCreated: () => void }) {
             required
           />
         </div>
+        <ProductFields
+          barcode={form.barcode}
+          onBarcodeChange={(barcode) => setForm((f) => ({ ...f, barcode }))}
+          taxClass={form.taxClass}
+          onTaxClassChange={(taxClass) => setForm((f) => ({ ...f, taxClass }))}
+          file={file}
+          onFileChange={setFile}
+        />
         <SheetFooter>
           <Button type="submit" disabled={submitting}>
             {submitting ? "Creating…" : "Create"}

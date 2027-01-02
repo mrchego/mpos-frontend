@@ -45,6 +45,8 @@ import {
   Tags,
   Bell,
   ArrowLeftRight,
+  ClipboardCheck,
+  FileText,
 } from "lucide-react";
 import { useCompanyLogo } from "@/lib/use-company-logo";
 
@@ -86,6 +88,7 @@ const links = [
     icon: ArrowLeftRight,
     permission: "transfers.view_transfer",
   },
+  { href: "/dashboard/stocktake", label: "Stock takes", icon: ClipboardCheck, permission: "stocktake.view_stocktake" },
   {
     href: "/dashboard/recipes",
     label: "Recipes",
@@ -110,6 +113,8 @@ const links = [
     icon: Contact,
     permission: "customers.view_customer",
   },
+  { href: "/dashboard/invoices", label: "Invoices", icon: FileText,
+  anyOf: ["invoicing.view_invoice", "invoicing.add_invoice"] },
   {
     href: "/dashboard/accounting",
     label: "Accounting",

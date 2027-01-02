@@ -8,6 +8,8 @@ import { ArrowUpDown } from "lucide-react";
 import { ProductRowActions } from "./product-row-actions";
 import { type DataTableFeatures } from "./data-table-features"; // NEW
 import { type MoneyInput } from "@/lib/money";
+import { resolveMediaUrl } from "@/lib/media";
+import { TAX_CLASSES } from "./product-fields";
 // NEW: v9 ColumnDef takes the features type first, then the row type
 type ProductColumn = ColumnDef<DataTableFeatures, ManagedProduct>;
 
@@ -52,11 +54,19 @@ export function getProductColumns(
         </div>
       ),
       cell: ({ row }) => (
-        <div>
-          <div>{row.original.name}</div>
-          {/* SKU folds in here below sm instead of disappearing */}
-          <div className="sm:hidden text-xs text-muted-foreground mt-0.5">
-            {row.original.sku}
+        <div className="flex items-center gap-3">
+          {row.original.image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={resolveMediaUrl(row.original.image.url)} alt="" loading="lazy" className="size-9 shrink-0 rounded-md border object-cover" />
+          ) : (
+            <div className="size-9 shrink-0 rounded-md bg-muted" aria-hidden />
+          )}
+          <div className="min-w-0">
+            <div>{row.original.name}</div>
+            {/* SKU folds in here below sm instead of disappearing */}
+            <div className="sm:hidden text-xs text-muted-foreground mt-0.5">
+              {row.original.sku}
+            </div>
           </div>
         </div>
       ),
@@ -70,6 +80,17 @@ export function getProductColumns(
       accessorKey: "price",
       header: "Price",
       cell: ({ row }) => formatMoney(row.original.price),
+    },
+    {
+      accessorKey: "barcode",
+      header: "Barcode",
+      meta: { className: "hidden xl:table-cell" },
+    },
+    {
+      accessorKey: "taxClass",
+      header: "Tax",
+      meta: { className: "hidden lg:table-cell" },
+      cell: ({ row }) => TAX_CLASSES.find((t) => t.value === row.original.taxClass)?.label,
     },
     {
       accessorKey: "isActive",

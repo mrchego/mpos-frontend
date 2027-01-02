@@ -23,6 +23,7 @@ import { useAuth } from "@/components/auth-provider";
 import { ManagedProduct } from "./type";
 import { ProductBulkActionsBar } from "./bulk-actions-bar";
 import { CreateProductSheet } from "./create-product-sheet";
+import { ImportProductsDialog } from "./import-products-dialog";
 import { Plus, X } from "lucide-react";
 import { features, type DataTableFeatures } from "./data-table-features";
 import { LoadingOverlay } from "@/components/loading";
@@ -67,6 +68,8 @@ export function ProductDataTable({
   // Only state something outside the table needs stays here.
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const canImport = hasPermission("products.import_product");
 
   const [searchInput, setSearchInput] = useState(search);
   useEffect(() => {
@@ -103,7 +106,7 @@ export function ProductDataTable({
       {/* stacks on mobile: search full-width, filters + New product wrap onto their own row */}
       <div className="flex flex-col gap-2 py-4 px-4 sm:flex-row sm:items-center">
         <Input
-          placeholder="Search products..."
+          placeholder="Search name, SKU or barcode"
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
           className="w-full sm:max-w-sm"
@@ -159,6 +162,14 @@ export function ProductDataTable({
               </Button>
             )}
           </div> */}
+          {canImport && (
+            <>
+              <Button size="sm" variant="outline" className="sm:ml-2" onClick={() => setImportOpen(true)}>
+                Import
+              </Button>
+              <ImportProductsDialog open={importOpen} onOpenChange={setImportOpen} onImported={onChanged} />
+            </>
+          )}
           {canCreate && (
             <Sheet open={createOpen} onOpenChange={setCreateOpen}>
               <SheetTrigger render={<Button size="sm" className="sm:ml-2" />}>

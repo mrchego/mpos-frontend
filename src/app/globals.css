@@ -131,3 +131,7 @@
 
 .PhoneInput { --PhoneInputCountrySelectArrow-color: currentColor; }
     .PhoneInputCountry { margin-right: 0; }
+
+@media print {
+  [data-slot="sidebar"], [data-slot="sidebar-gap"], header.border-b { display: none !important; }
+}

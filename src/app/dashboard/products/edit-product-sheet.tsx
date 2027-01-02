@@ -10,8 +10,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { gqlFetch, GraphQLError } from "@/lib/graphql-client";
+import { gqlFetch, gqlUpload, GraphQLError } from "@/lib/graphql-client";
 import { UPDATE_PRODUCT_MUTATION } from "./mutation";
+import { ProductFields } from "./product-fields";
 import { ManagedProduct } from "./type";
 import { toast } from "react-toastify";
 import { moneyInputValue } from "@/lib/money";
@@ -28,7 +29,11 @@ export function EditProductSheet({
     name: product.name,
     sku: product.sku,
     price: moneyInputValue(product.price),
+    barcode: product.barcode,
+    taxClass: product.taxClass,
   });
+  const [file, setFile] = useState<File | null>(null);
+  const [removeImage, setRemoveImage] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const { step, currency } = useCompanyMoney();
@@ -40,11 +45,11 @@ export function EditProductSheet({
     e.preventDefault();
     setSubmitting(true);
     try {
-      const data = await gqlFetch<{
-        updateProduct: { success: boolean; errors: any[] };
-      }>(UPDATE_PRODUCT_MUTATION, {
-        input: { productId: product.id, ...form },
-      });
+      const variables = { input: { productId: product.id, ...form, removeImage } };
+      type Result = { updateProduct: { success: boolean; errors: any[] } };
+      const data = file
+        ? await gqlUpload<Result>(UPDATE_PRODUCT_MUTATION, variables, { "variables.input.image": file })
+        : await gqlFetch<Result>(UPDATE_PRODUCT_MUTATION, variables);
       if (data.updateProduct.success) {
         toast.success("Product updated.");
         onSaved();
@@ -64,7 +69,7 @@ export function EditProductSheet({
   };
 
   return (
-    <SheetContent className="w-full sm:max-w-md">
+    <SheetContent className="w-full overflow-y-auto sm:max-w-md">
       <SheetHeader>
         <SheetTitle>Edit {product.name}</SheetTitle>
       </SheetHeader>
@@ -87,6 +92,19 @@ export function EditProductSheet({
   onChange={update("price")}
 />
         </div>
+        <ProductFields
+          barcode={form.barcode}
+          onBarcodeChange={(barcode) => setForm((f) => ({ ...f, barcode }))}
+          taxClass={form.taxClass}
+          onTaxClassChange={(taxClass) => setForm((f) => ({ ...f, taxClass }))}
+          file={file}
+          onFileChange={(f) => {
+            setFile(f);
+            setRemoveImage(false);
+          }}
+          currentUrl={removeImage ? undefined : product.image?.url}
+          onRemoveCurrent={() => setRemoveImage(true)}
+        />
         <SheetFooter>
           <Button type="submit" disabled={submitting}>
             {submitting ? "Saving…" : "Save"}
